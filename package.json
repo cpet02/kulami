@@ -1,0 +1,13 @@
+{
+  "name": "kulami",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node selfplay.js && node nettest.js",
+    "layouts": "node generate.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

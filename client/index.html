@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0a5f86">
+<title>Kulami</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- ===== lobby ===== -->
+  <div id="lobby">
+    <h1>KULAMI</h1>
+    <div id="lobbyMain">
+      <button id="hostBtn" class="primary big">Host a game</button>
+      <button id="joinBtn" class="ghost big">Join a game</button>
+      <button id="soloBtn" class="ghost big">Pass &amp; play</button>
+    </div>
+
+    <div id="waiting" class="hidden">
+      <div class="muted">Room code</div>
+      <div id="codeDisplay">----</div>
+      <div class="muted">Waiting for your opponent…</div>
+      <button id="waitBack" class="ghost">Cancel</button>
+    </div>
+
+    <div id="joining" class="hidden">
+      <div class="muted">Enter room code</div>
+      <input id="codeInput" maxlength="4" autocapitalize="characters"
+             autocomplete="off" spellcheck="false" placeholder="ABCD">
+      <button id="joinGo" class="primary">Join</button>
+      <button id="joinBack" class="ghost">Back</button>
+    </div>
+
+    <div id="lobbyErr" class="err"></div>
+
+    <div id="options">
+      <label class="optrow">
+        <span>Rules</span>
+        <select id="levelSel">
+          <option value="0">Basic</option>
+          <option value="1">Level 1 — areas</option>
+          <option value="2">Level 2 — areas + chains</option>
+        </select>
+      </label>
+
+      <label class="optrow">
+        <span>First move</span>
+        <select id="firstSel">
+          <option value="random">Random</option>
+          <option value="red">Red</option>
+          <option value="black">Black</option>
+        </select>
+      </label>
+
+      <label class="optrow">
+        <span>Board</span>
+        <div class="boardpick">
+          <button type="button" id="boardPrev" class="tiny">&lsaquo;</button>
+          <span id="boardLabel">Random</span>
+          <button type="button" id="boardNext" class="tiny">&rsaquo;</button>
+        </div>
+      </label>
+
+      <div id="preview"></div>
+    </div>
+  </div>
+
+  <!-- ===== game ===== -->
+  <div id="app" class="hidden">
+    <header>
+      <div class="score" id="scoreRed">
+        <span class="dot red"></span>
+        <span class="pts" id="ptsRed">0</span>
+        <span class="left" id="leftRed">28</span>
+      </div>
+      <div class="turnbox">
+        <div class="turnlabel" id="turnLabel">Red to play</div>
+        <div class="sub" id="subLabel">Place anywhere</div>
+      </div>
+      <div class="score" id="scoreBlack">
+        <span class="dot black"></span>
+        <span class="pts" id="ptsBlack">0</span>
+        <span class="left" id="leftBlack">28</span>
+      </div>
+    </header>
+
+    <main>
+      <div id="boardWrap"><div id="board"></div></div>
+    </main>
+
+    <footer>
+      <button id="confirmBtn" class="primary" disabled>Confirm</button>
+      <button id="cancelBtn" class="ghost" disabled>Cancel</button>
+      <button id="quitBtn" class="ghost">Quit</button>
+    </footer>
+  </div>
+
+  <div id="toast" class="hidden"></div>
+
+  <div id="overlay" class="hidden">
+    <div class="panelcard">
+      <h2 id="ovTitle">Game over</h2>
+      <div id="ovBody"></div>
+      <button id="ovAgain" class="primary">Play again</button>
+      <button id="ovClose" class="ghost">Back to menu</button>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,343 @@
+const G = globalThis.KulamiRules;
+const $ = id => document.getElementById(id);
+
+let ws = null;
+let mode = null;          // 'solo' | 'net'
+let state = null;
+let myColour = null;      // in solo this is always the side to move
+let seq = 0;
+let level = 0;
+let tentative = null;
+let legalSet = new Set();
+let layouts = null;       // only needed for solo play
+
+const key = (r, c) => `${r},${c}`;
+const myTurn = () => state && !state.over && (mode === 'solo' || state.turn === myColour);
+
+/* ================= networking ================= */
+
+function connect(onOpen) {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}`);
+  ws.onopen = onOpen;
+  ws.onmessage = e => onMessage(JSON.parse(e.data));
+  ws.onclose = () => { if (mode === 'net') toast('Disconnected'); };
+  ws.onerror = () => showErr('Connection failed');
+}
+
+function send(msg) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+}
+
+function onMessage(msg) {
+  switch (msg.type) {
+    case 'created':
+      $('codeDisplay').textContent = msg.code;
+      show('waiting');
+      break;
+
+    case 'state': {
+      const fresh = state === null;
+      state = msg.state;
+      seq = msg.seq;
+      level = msg.level;
+      myColour = msg.yourColour;
+      tentative = null;
+      if (fresh || $('app').classList.contains('hidden')) startGameUI();
+      else refresh();
+      break;
+    }
+
+    case 'opponentLeft':
+      toast('Opponent left');
+      setTimeout(backToMenu, 1400);
+      break;
+
+    case 'error':
+      // a rejected move means our view was stale; server will resend state
+      if ($('app').classList.contains('hidden')) showErr(msg.message);
+      else toast(msg.message);
+      break;
+  }
+}
+
+/* ---------- shared: which sides of a cell are panel boundaries ---------- */
+
+function edgeClasses(cells, rows, cols, r, c) {
+  const cell = cells[r * cols + c];
+  if (!cell) return [];
+  const p = cell.panelId;
+  const nb = (dr, dc) => {
+    const nr = r + dr, nc = c + dc;
+    if (nr < 0 || nc < 0 || nr >= rows || nc >= cols) return null;
+    return cells[nr * cols + nc];
+  };
+  const out = [];
+  if ((nb(-1, 0)?.panelId ?? -1) !== p) out.push('eT');
+  if ((nb(1, 0)?.panelId ?? -1) !== p) out.push('eB');
+  if ((nb(0, -1)?.panelId ?? -1) !== p) out.push('eL');
+  if ((nb(0, 1)?.panelId ?? -1) !== p) out.push('eR');
+  return out;
+}
+
+/* ================= lobby ================= */
+
+let boardChoice = -1;   // -1 = random, otherwise index into layouts
+
+async function ensureLayouts() {
+  if (!layouts) layouts = await fetch('layouts.json').then(r => r.json());
+  return layouts;
+}
+
+async function renderPreview() {
+  const pv = $('preview');
+  if (boardChoice < 0) {
+    pv.className = 'rand';
+    pv.style.gridTemplateColumns = '';
+    pv.textContent = 'random';
+    return;
+  }
+  const ls = await ensureLayouts();
+  const layout = ls[boardChoice];
+  const st = G.createState(layout, G.RED);   // cheap: only used for panel ids
+  pv.className = '';
+  pv.textContent = '';
+  pv.style.gridTemplateColumns = `repeat(${st.cols}, 1fr)`;
+  pv.style.gridTemplateRows = `repeat(${st.rows}, 1fr)`;
+  for (let r = 0; r < st.rows; r++)
+    for (let c = 0; c < st.cols; c++) {
+      const d = document.createElement('div');
+      const cell = st.cells[r * st.cols + c];
+      d.className = 'pcell ' + (cell ? edgeClasses(st.cells, st.rows, st.cols, r, c).join(' ') : 'void');
+      pv.appendChild(d);
+    }
+}
+
+async function stepBoard(delta) {
+  const ls = await ensureLayouts();
+  // index -1 is "random", then 0..n-1; wrap around the whole range
+  boardChoice = ((boardChoice + 1 + delta) + (ls.length + 1)) % (ls.length + 1) - 1;
+  $('boardLabel').textContent = boardChoice < 0 ? 'Random' : `${boardChoice + 1} / ${ls.length}`;
+  renderPreview();
+}
+
+$('boardPrev').onclick = () => stepBoard(-1);
+$('boardNext').onclick = () => stepBoard(1);
+renderPreview();
+
+function gameOptions() {
+  return {
+    level: +$('levelSel').value,
+    boardIndex: boardChoice,          // -1 = server picks at random
+    firstColour: $('firstSel').value, // 'random' | 'red' | 'black'
+  };
+}
+
+function show(which) {
+  for (const id of ['lobbyMain', 'waiting', 'joining'])
+    $(id).classList.toggle('hidden', id !== which);
+  $('lobbyErr').textContent = '';
+}
+function showErr(m) { $('lobbyErr').textContent = m; }
+
+$('hostBtn').onclick = () => {
+  mode = 'net';
+  connect(() => send({ type: 'create', ...gameOptions() }));
+};
+$('joinBtn').onclick = () => { show('joining'); $('codeInput').focus(); };
+$('joinBack').onclick = () => { show('lobbyMain'); };
+$('waitBack').onclick = () => { if (ws) ws.close(); mode = null; show('lobbyMain'); };
+$('joinGo').onclick = () => {
+  const code = $('codeInput').value.trim().toUpperCase();
+  if (code.length !== 4) return showErr('Codes are 4 letters');
+  mode = 'net';
+  connect(() => send({ type: 'join', code }));
+};
+$('codeInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('joinGo').click(); });
+
+$('soloBtn').onclick = async () => {
+  mode = 'solo';
+  await ensureLayouts();
+  newSoloGame();
+};
+
+function newSoloGame() {
+  const o = gameOptions();
+  level = o.level;
+  const layout = o.boardIndex >= 0
+    ? layouts[o.boardIndex]
+    : layouts[Math.floor(Math.random() * layouts.length)];
+  const first = o.firstColour === 'random'
+    ? (Math.random() < 0.5 ? G.RED : G.BLACK)
+    : o.firstColour;
+  state = G.createState(layout, first);
+  tentative = null;
+  startGameUI();
+}
+
+function backToMenu() {
+  if (ws) { ws.close(); ws = null; }
+  mode = null; state = null; tentative = null;
+  $('overlay').classList.add('hidden');
+  $('app').classList.add('hidden');
+  $('lobby').classList.remove('hidden');
+  show('lobbyMain');
+}
+$('quitBtn').onclick = backToMenu;
+$('ovClose').onclick = backToMenu;
+$('ovAgain').onclick = () => {
+  $('overlay').classList.add('hidden');
+  if (mode === 'solo') newSoloGame();
+  else send({ type: 'rematch' });
+};
+
+/* ================= board ================= */
+
+function startGameUI() {
+  $('lobby').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  $('overlay').classList.add('hidden');
+  buildBoard();
+  refresh();
+}
+
+function buildBoard() {
+  const b = $('board');
+  b.innerHTML = '';
+  b.style.gridTemplateColumns = `repeat(${state.cols}, 1fr)`;
+  b.style.gridTemplateRows = `repeat(${state.rows}, 1fr)`;
+
+  for (let r = 0; r < state.rows; r++) {
+    for (let c = 0; c < state.cols; c++) {
+      const cell = state.cells[r * state.cols + c];
+      const el = document.createElement('div');
+      el.className = 'cell';
+      el.dataset.r = r; el.dataset.c = c;
+
+      if (!cell) {
+        el.classList.add('void');
+      } else {
+        for (const cls of edgeClasses(state.cells, state.rows, state.cols, r, c))
+          el.classList.add(cls);
+
+        const hole = document.createElement('div');
+        hole.className = 'hole';
+        el.appendChild(hole);
+        el.addEventListener('click', () => onTap(r, c));
+      }
+      b.appendChild(el);
+    }
+  }
+}
+
+function refresh() {
+  legalSet = new Set(G.legalMoves(state).map(m => key(m.r, m.c)));
+  const last = G.lastMove(state);
+  const mine = myTurn();
+  $('board').classList.toggle('notmine', !mine);
+
+  for (const el of $('board').children) {
+    const r = +el.dataset.r, c = +el.dataset.c;
+    const cell = state.cells[r * state.cols + c];
+    if (!cell) continue;
+
+    const hole = el.firstChild;
+    hole.innerHTML = '';
+    el.classList.toggle('lastmove', !!last && last.r === r && last.c === c);
+
+    if (cell.marble) {
+      hole.appendChild(marbleEl(cell.marble, false));
+      el.classList.remove('legal');
+    } else if (tentative && tentative.r === r && tentative.c === c) {
+      hole.appendChild(marbleEl(state.turn, true));
+      el.classList.remove('legal');
+    } else {
+      el.classList.toggle('legal', mine && !tentative && legalSet.has(key(r, c)));
+    }
+  }
+
+  const s = G.score(state, level);
+  $('ptsRed').textContent = s.total.red;
+  $('ptsBlack').textContent = s.total.black;
+  $('leftRed').textContent = state.marblesLeft.red;
+  $('leftBlack').textContent = state.marblesLeft.black;
+  $('scoreRed').classList.toggle('active', state.turn === G.RED);
+  $('scoreBlack').classList.toggle('active', state.turn === G.BLACK);
+
+  $('turnLabel').textContent =
+    state.over ? 'Game over'
+    : mode === 'net'
+      ? (mine ? 'Your turn' : "Opponent's turn")
+      : (state.turn === G.RED ? 'Red to play' : 'Black to play');
+
+  $('subLabel').textContent =
+    state.over ? ''
+    : tentative ? 'Confirm your move'
+    : !last ? (mine ? 'Place anywhere' : 'Waiting…')
+    : `Row ${last.r + 1} or column ${last.c + 1} · ${legalSet.size} spots`;
+
+  $('confirmBtn').disabled = !tentative;
+  $('cancelBtn').disabled = !tentative;
+
+  if (state.over) showResult();
+}
+
+function marbleEl(colour, ghost) {
+  const m = document.createElement('div');
+  m.className = `marble ${colour}${ghost ? ' ghost' : ''}`;
+  return m;
+}
+
+/* ================= interaction ================= */
+
+function onTap(r, c) {
+  if (!myTurn()) return;
+  if (tentative && tentative.r === r && tentative.c === c) { tentative = null; return refresh(); }
+  if (!legalSet.has(key(r, c))) return;
+  tentative = { r, c };
+  refresh();
+}
+
+$('confirmBtn').onclick = () => {
+  if (!tentative || !myTurn()) return;
+  if (mode === 'solo') {
+    state = G.applyMove(state, tentative.r, tentative.c);
+    tentative = null;
+    refresh();
+  } else {
+    // optimistic: apply locally, server broadcast is authoritative
+    send({ type: 'move', r: tentative.r, c: tentative.c, seq });
+    state = G.applyMove(state, tentative.r, tentative.c);
+    tentative = null;
+    refresh();
+  }
+};
+$('cancelBtn').onclick = () => { tentative = null; refresh(); };
+
+/* ================= misc ================= */
+
+let toastTimer;
+function toast(msg) {
+  $('toast').textContent = msg;
+  $('toast').classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.add('hidden'), 2000);
+}
+
+function showResult() {
+  const s = G.score(state, level);
+  const row = (l, a, b) => `<div class="row"><span>${l}</span><span>${a} — ${b}</span></div>`;
+  let html = row('Panels', s.panels.red, s.panels.black);
+  if (s.areas) html += row('Largest area', s.areas.red, s.areas.black);
+  if (s.chains) html += row('Chains', s.chains.sums.red, s.chains.sums.black);
+  html += `<div class="row tot"><span>Total</span><span>${s.total.red} — ${s.total.black}</span></div>`;
+
+  let verdict;
+  if (s.winner === 'tie') verdict = "It's a tie";
+  else if (mode === 'net') verdict = s.winner === myColour ? 'You win!' : 'You lose';
+  else verdict = s.winner === 'red' ? 'Red wins' : 'Black wins';
+  html += `<div class="win">${verdict}</div>`;
+
+  $('ovBody').innerHTML = html;
+  $('overlay').classList.remove('hidden');
+}
