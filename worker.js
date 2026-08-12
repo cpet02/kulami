@@ -12,11 +12,10 @@ export class Lobby {
     }
     const { 0: client, 1: server } = new WebSocketPair();
     this.state.acceptWebSocket(server);
-
-    const playerId = crypto.randomUUID();
-    server.serializeAttachment(playerId);
-    this.sockets.set(playerId, server);
-
+    // No id assigned yet — the client's own persistent cid (sent with its
+    // first message) becomes this connection's identity, so a reconnect
+    // from the same browser resumes the same seat instead of getting a
+    // fresh, unrecognised one.
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -32,10 +31,18 @@ export class Lobby {
   }
 
   async webSocketMessage(ws, raw) {
-    this.rebuildSockets();
-    const playerId = ws.deserializeAttachment();
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
+    const playerId = msg.cid;
+    if (!playerId) return; // malformed — every message must carry the client id
+
+    // First message on this socket: remember its identity for future
+    // wakes/close events.
+    if (!ws.deserializeAttachment()) ws.serializeAttachment(playerId);
+
+    this.rebuildSockets();
+    this.sockets.set(playerId, ws);
+
     const outbound = handle(playerId, msg);
     for (const { to, msg: m } of outbound) this.sendTo(to, m);
   }

@@ -1,6 +1,29 @@
 const G = globalThis.KulamiRules;
 const $ = id => document.getElementById(id);
 
+// Persistent identity so a reload/reconnect resumes the same seat instead
+// of looking like a brand-new player.
+function getClientId() {
+  let id = localStorage.getItem('kulami_cid');
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem('kulami_cid', id);
+  }
+  return id;
+}
+const clientId = getClientId();
+
+function rememberActiveRoom(code) {
+  localStorage.setItem('kulami_room', JSON.stringify({ code }));
+}
+function forgetActiveRoom() {
+  localStorage.removeItem('kulami_room');
+}
+function getActiveRoom() {
+  try { return JSON.parse(localStorage.getItem('kulami_room')); }
+  catch { return null; }
+}
+
 let ws = null;
 let mode = null;          // 'solo' | 'net'
 let state = null;
@@ -10,6 +33,8 @@ let level = 0;
 let tentative = null;
 let legalSet = new Set();
 let layouts = null;       // only needed for solo play
+let roomCode = null;
+let oppConnected = true;
 
 const key = (r, c) => `${r},${c}`;
 const myTurn = () => state && !state.over && (mode === 'solo' || state.turn === myColour);
@@ -21,38 +46,58 @@ const myTurn = () => state && !state.over && (mode === 'solo' || state.turn === 
 // different origin than the Worker, so this can't be same-origin anymore.
 const WORKER_HOST = 'kulami.christian-petricca02.workers.dev';
 
+let heartbeatTimer = null;
+
 function connect(onOpen) {
   ws = new WebSocket(`wss://${WORKER_HOST}/ws`);
-  ws.onopen = onOpen;
+  ws.onopen = () => {
+    onOpen();
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = setInterval(() => send({ type: 'ping' }), 20000);
+  };
   ws.onmessage = e => onMessage(JSON.parse(e.data));
-  ws.onclose = () => { if (mode === 'net') toast('Disconnected'); };
+  ws.onclose = () => {
+    clearInterval(heartbeatTimer);
+    if (mode === 'net') toast('Disconnected');
+  };
   ws.onerror = () => showErr('Connection failed');
 }
 
 function send(msg) {
-  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ...msg, cid: clientId }));
 }
 
 function onMessage(msg) {
   switch (msg.type) {
     case 'created':
+      roomCode = msg.code;
+      rememberActiveRoom(roomCode);
       $('codeDisplay').textContent = msg.code;
       show('waiting');
       break;
 
     case 'state': {
       const fresh = state === null;
+      const wasConnected = oppConnected;
       state = msg.state;
       seq = msg.seq;
       level = msg.level;
       myColour = msg.yourColour;
+      oppConnected = msg.opponentConnected;
       tentative = null;
       if (fresh || $('app').classList.contains('hidden')) startGameUI();
       else refresh();
+      if (!fresh && !wasConnected && oppConnected) toast('Opponent reconnected');
       break;
     }
 
+    case 'opponentDisconnected':
+      oppConnected = false;
+      toast('Opponent disconnected — waiting for them to reconnect');
+      break;
+
     case 'opponentLeft':
+      forgetActiveRoom();
       toast('Opponent left');
       setTimeout(backToMenu, 1400);
       break;
@@ -150,11 +195,13 @@ $('hostBtn').onclick = () => {
 };
 $('joinBtn').onclick = () => { show('joining'); $('codeInput').focus(); };
 $('joinBack').onclick = () => { show('lobbyMain'); };
-$('waitBack').onclick = () => { if (ws) ws.close(); mode = null; show('lobbyMain'); };
+$('waitBack').onclick = () => { if (mode === 'net') { send({ type: 'leave' }); forgetActiveRoom(); } if (ws) ws.close(); mode = null; show('lobbyMain'); };
 $('joinGo').onclick = () => {
   const code = $('codeInput').value.trim().toUpperCase();
   if (code.length !== 4) return showErr('Codes are 4 letters');
   mode = 'net';
+  roomCode = code;
+  rememberActiveRoom(code);
   connect(() => send({ type: 'join', code }));
 };
 $('codeInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('joinGo').click(); });
@@ -180,6 +227,7 @@ function newSoloGame() {
 }
 
 function backToMenu() {
+  if (mode === 'net') { send({ type: 'leave' }); forgetActiveRoom(); }
   if (ws) { ws.close(); ws = null; }
   mode = null; state = null; tentative = null;
   $('overlay').classList.add('hidden');
@@ -194,6 +242,15 @@ $('ovAgain').onclick = () => {
   if (mode === 'solo') newSoloGame();
   else send({ type: 'rematch' });
 };
+
+// On load, if we have a remembered room, try to resume it silently.
+(function tryAutoRejoin() {
+  const active = getActiveRoom();
+  if (!active) return;
+  mode = 'net';
+  roomCode = active.code;
+  connect(() => send({ type: 'rejoin', code: active.code }));
+})();
 
 /* ================= board ================= */
 
