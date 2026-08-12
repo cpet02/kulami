@@ -1,6 +1,10 @@
-const { spawn } = require('child_process');
-const WebSocket = require('ws');
-const G = require('./game');
+import { spawn } from 'child_process';
+import WebSocket from 'ws';
+import * as G from './game.js';
+import { fileURLToPath } from 'url';
+import { dirname } from 'path';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const srv = spawn('node', ['server.js'], { cwd: __dirname });
 srv.stderr.on('data', d => console.error('SRV', d.toString()));

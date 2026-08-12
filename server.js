@@ -1,10 +1,14 @@
 // Static files + WebSocket transport. Run: node server.js
-const http = require('http');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-const { WebSocketServer } = require('ws');
-const Rooms = require('./rooms');
+import http from 'http';
+import fs from 'fs';
+import path from 'path';
+import os from 'os';
+import { WebSocketServer } from 'ws';
+import * as Rooms from './rooms.js';
+import { fileURLToPath } from 'url';
+import { dirname } from 'path';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const PORT = process.env.PORT || 3000;
 const TYPES = {

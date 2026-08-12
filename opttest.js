@@ -1,7 +1,11 @@
 // Verifies the host's board / first-move settings are actually honoured.
-const { spawn } = require('child_process');
-const WebSocket = require('ws');
-const layouts = require('./layouts.json');
+import { spawn } from 'child_process';
+import WebSocket from 'ws';
+import layouts from './layouts.json' with { type: 'json' };
+import { fileURLToPath } from 'url';
+import { dirname } from 'path';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const srv = spawn('node', ['server.js'], { cwd: __dirname });
 const sig = p => p.map(x => `${x.r},${x.c},${x.h},${x.w}`).sort().join('|');

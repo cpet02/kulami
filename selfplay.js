@@ -1,5 +1,5 @@
-const G = require('./game');
-const layouts = require('./layouts.json');
+import * as G from './game.js';
+import layouts from './layouts.json' with { type: 'json' };
 
 function playRandomGame(layout, seed) {
   let rng = seed;

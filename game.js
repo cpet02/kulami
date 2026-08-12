@@ -185,6 +185,14 @@ const KulamiRules = {
   lastMove, blockedPanels,
 };
 
-// Dual-mode: CommonJS for the Node server, global for the browser.
-if (typeof module !== 'undefined' && module.exports) module.exports = KulamiRules;
-else globalThis.KulamiRules = KulamiRules;
+// ESM export for the Worker (and Node, via package.json "type":"module").
+// Also set as a global in case client/index.html still loads this as a
+// plain <script> — harmless when loaded as type="module" too.
+if (typeof window !== 'undefined') globalThis.KulamiRules = KulamiRules;
+
+export {
+  RED, BLACK, MARBLES_PER_PLAYER,
+  createState, legalMoves, isLegal, applyMove,
+  score, scorePanels, largestArea, chains,
+  lastMove, blockedPanels,
+};

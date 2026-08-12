@@ -2,8 +2,8 @@
 // receives messages and returns lists of {to, msg} to deliver. This is what
 // makes the port to Cloudflare Durable Objects straightforward later.
 
-const G = require('./game');
-const layouts = require('./layouts.json');
+import * as G from './game.js';
+import layouts from './layouts.json' with { type: 'json' };
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I/O/0/1
 const rooms = new Map(); // code -> {players:[{id,colour}], state, level, seq}
@@ -141,4 +141,4 @@ function disconnect(playerId) {
   }));
 }
 
-module.exports = { handle, disconnect, findRoomOf, rooms };
+export { handle, disconnect, findRoomOf, rooms };

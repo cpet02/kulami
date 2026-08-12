@@ -16,9 +16,13 @@ const myTurn = () => state && !state.over && (mode === 'solo' || state.turn === 
 
 /* ================= networking ================= */
 
+// Fill this in once the Worker is deployed, e.g. 'kulami.you.workers.dev'
+// (or your custom domain route). Pages serves the static client from a
+// different origin than the Worker, so this can't be same-origin anymore.
+const WORKER_HOST = 'kulami.christian-petricca02.workers.dev';
+
 function connect(onOpen) {
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  ws = new WebSocket(`${proto}://${location.host}`);
+  ws = new WebSocket(`wss://${WORKER_HOST}/ws`);
   ws.onopen = onOpen;
   ws.onmessage = e => onMessage(JSON.parse(e.data));
   ws.onclose = () => { if (mode === 'net') toast('Disconnected'); };
