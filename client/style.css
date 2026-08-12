@@ -126,7 +126,8 @@ button:disabled { opacity: .3; cursor: default; }
 /* ---- lobby ---- */
 #lobby {
   position: fixed; inset: 0; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 14px; padding: 24px;
+  align-items: center; justify-content: flex-start; gap: 14px; padding: 24px;
+  overflow-y: auto;
 }
 #lobby.hidden, #app.hidden, #toast.hidden { display: none; }
 #lobby h1 {
@@ -176,9 +177,9 @@ button.big { padding: 17px; font-size: 17px; }
 
 /* ---- lobby options ---- */
 #options {
-  position: absolute; bottom: calc(18px + env(safe-area-inset-bottom));
   display: flex; flex-direction: column; gap: 8px;
   width: 100%; max-width: 300px; align-items: stretch;
+  margin-top: 6px; padding-bottom: env(safe-area-inset-bottom);
 }
 .optrow {
   display: flex; align-items: center; justify-content: space-between;
@@ -187,6 +188,9 @@ button.big { padding: 17px; font-size: 17px; }
 #levelSel, #firstSel {
   background: rgba(255,255,255,.12); color: var(--text); border: 0;
   padding: 8px 10px; border-radius: 9px; font-family: inherit; font-size: 13px;
+}
+#levelSel option, #firstSel option {
+  background: var(--bg); color: var(--text);
 }
 .boardpick { display: flex; align-items: center; gap: 8px; }
 #boardLabel {
