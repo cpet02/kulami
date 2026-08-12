@@ -20,9 +20,20 @@ export class Lobby {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  // Hibernation wipes this.sockets. On every wake, rebuild it from every
+  // currently-open connection (not just the one that triggered the wake) —
+  // otherwise a player who's idly waiting (no messages sent) drops out of
+  // the map and never receives the next broadcast.
+  rebuildSockets() {
+    for (const ws of this.state.getWebSockets()) {
+      const id = ws.deserializeAttachment();
+      if (id) this.sockets.set(id, ws);
+    }
+  }
+
   async webSocketMessage(ws, raw) {
+    this.rebuildSockets();
     const playerId = ws.deserializeAttachment();
-    this.sockets.set(playerId, ws); // rebuild after hibernation wake
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
     const outbound = handle(playerId, msg);
@@ -30,6 +41,7 @@ export class Lobby {
   }
 
   async webSocketClose(ws) {
+    this.rebuildSockets();
     const playerId = ws.deserializeAttachment();
     this.sockets.delete(playerId);
     for (const { to, msg } of disconnect(playerId)) this.sendTo(to, msg);
