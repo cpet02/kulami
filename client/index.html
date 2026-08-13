@@ -19,6 +19,7 @@
       <button id="joinBtn" class="ghost big">Join a game</button>
       <button id="soloBtn" class="ghost big">Pass &amp; play</button>
       <button id="botBtn" class="ghost big">Play the computer</button>
+      <button id="rulesBtn" class="ghost big">How to play</button>
     </div>
 
     <div id="waiting" class="hidden">
@@ -98,6 +99,7 @@
 
   <!-- ===== game ===== -->
   <div id="app" class="hidden">
+    <button id="rulesBtnGame" type="button" aria-label="How to play">?</button>
     <header>
       <div class="score" id="scoreRed">
         <span class="dot red"></span>
@@ -139,6 +141,76 @@
   </div>
 
   <button id="showResultsBtn" class="hidden floatbtn">Hide board</button>
+
+  <!-- Deliberately a SEPARATE overlay from #overlay: the results card owns
+       that one, and the rules must be openable mid-game without stomping
+       on it. Text is checked against game.js — keep them in step. -->
+  <div id="rules" class="hidden">
+    <div class="panelcard rulescard">
+      <h2>How to play</h2>
+
+      <div class="rulesec">
+        <h3>Goal</h3>
+        <p>The board is made of wooden panels of different sizes. A panel
+        goes to whoever holds <b>more</b> of its holes — and it's worth its
+        <b>size</b>, not the number of marbles you put there. A tied panel
+        goes to nobody.</p>
+        <p class="muted">So a 6-hole panel is worth 6 whether you took it
+        4&ndash;2 or 2&ndash;1. Winning big panels cheaply is the whole game.</p>
+      </div>
+
+      <div class="rulesec">
+        <h3>Placing</h3>
+        <p>The first move can go anywhere. After that, your marble must go
+        in the same <b>row or column</b> as the marble your opponent just
+        played.</p>
+        <p class="muted">Rows and columns run the full width of the board —
+        they carry straight across gaps and empty holes.</p>
+      </div>
+
+      <div class="rulesec">
+        <h3>Blocked panels</h3>
+        <p>You can't play in the panel your opponent just used, or in the
+        panel <i>you</i> used on your previous turn. Both are outlined on
+        the board, coloured by whoever played there.</p>
+        <p class="muted">A panel isn't settled until it's full, so filling
+        one early hands your opponent the tempo.</p>
+      </div>
+
+      <div class="rulesec">
+        <h3>Ending</h3>
+        <p>The game ends the moment the player to move has no legal option —
+        every row-and-column square is taken, or blocked, or they're out of
+        marbles. Panels are then scored and the totals compared.</p>
+      </div>
+
+      <div class="rulesec">
+        <h3>Level 1 &mdash; areas</h3>
+        <p>Each player's largest <b>connected group</b> of their own marbles
+        is measured. Squares connect up, down, left and right &mdash;
+        diagonals don't count.</p>
+        <p>Whoever has the bigger group adds the <b>difference</b> to their
+        score. A 9-square group against a 6 is worth 3 points, not 9.</p>
+      </div>
+
+      <div class="rulesec">
+        <h3>Level 2 &mdash; chains</h3>
+        <p>On top of areas: any straight line of <b>5 or more</b> of your
+        marbles is a chain. Horizontal, vertical and diagonal all count, and
+        the marbles must be genuinely adjacent.</p>
+        <p>Add up the length of every chain you have. Whoever's total is
+        higher adds the <b>difference</b> to their score.</p>
+      </div>
+
+      <div class="rulesec">
+        <h3>On your turn</h3>
+        <p>Playable holes glow green. Tap one to place a ghost marble, then
+        <b>Confirm</b> &mdash; nothing is sent until you do.</p>
+      </div>
+
+      <button id="rulesClose" class="primary">Got it</button>
+    </div>
+  </div>
 
   <script type="module" src="game.js"></script>
   <script type="module" src="bot.js"></script>

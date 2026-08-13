@@ -358,6 +358,21 @@ function backToMenu() {
 }
 $('quitBtn').onclick = backToMenu;
 $('ovClose').onclick = backToMenu;
+
+/* ================= rules modal ================= */
+
+const openRules  = () => $('rules').classList.remove('hidden');
+const closeRules = () => $('rules').classList.add('hidden');
+
+$('rulesBtn').onclick = openRules;
+$('rulesBtnGame').onclick = openRules;
+$('rulesClose').onclick = closeRules;
+// Backdrop click closes; clicks inside the card must not, hence the target
+// check against the overlay itself rather than any descendant.
+$('rules').addEventListener('click', e => { if (e.target === $('rules')) closeRules(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('rules').classList.contains('hidden')) closeRules();
+});
 $('ovView').onclick = () => {
   $('overlay').classList.add('hidden');
   $('showResultsBtn').classList.remove('hidden');

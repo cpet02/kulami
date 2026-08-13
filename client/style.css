@@ -22,6 +22,7 @@ html, body {
 }
 #app {
   height: 100%; display: flex; flex-direction: column;
+  position: relative;   /* positioning context for #rulesBtnGame */
   padding: env(safe-area-inset-top) 12px env(safe-area-inset-bottom);
 }
 
@@ -324,3 +325,39 @@ button.tiny {
 .fs-red { color: var(--red-hi); }
 .fs-black { color: #dfe8ec; }
 .fs-dash { color: var(--muted); font-weight: 500; }
+
+/* ---- rules modal ----
+   Own overlay rather than reusing #overlay: the results card lives there
+   and the rules need to open on top of a live game without interfering.
+   Scrolls internally — the content is taller than a phone viewport. */
+#rules {
+  position: fixed; inset: 0; z-index: 60;
+  background: rgba(2,20,30,.82);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+  backdrop-filter: blur(4px);
+}
+#rules.hidden { display: none; }
+.rulescard {
+  text-align: left; max-width: 380px;
+  max-height: min(84vh, 640px); overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.rulescard h2 { text-align: center; }
+.rulesec { margin-bottom: 15px; }
+.rulesec h3 {
+  margin: 0 0 5px; font-size: 13px; font-weight: 700;
+  letter-spacing: 1.5px; text-transform: uppercase; color: #ffd84d;
+}
+.rulesec p { margin: 0 0 7px; font-size: 14px; line-height: 1.5; }
+.rulesec p.muted { font-size: 13px; }
+.rulesec b { font-weight: 700; color: #fff; }
+#rulesClose { margin-top: 4px; }
+
+/* In-game "?" — floated over the app rather than added to <header>, whose
+   1fr/auto/1fr grid would be thrown off by a fourth child. */
+#rulesBtnGame {
+  position: absolute; top: calc(env(safe-area-inset-top) + 8px); right: 10px;
+  flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%;
+  background: rgba(255,255,255,.13); color: var(--muted);
+  font-size: 15px; font-weight: 700; line-height: 1; z-index: 30;
+}
