@@ -1,11 +1,43 @@
-import { handle, markDisconnected, sweepStale, hasPendingDisconnects } from './rooms.js';
+import {
+  handle, markDisconnected, sweepStale, sweepAbandoned,
+  hasPendingDisconnects, needsAlarm, hydrate, drainChanges,
+} from './rooms.js';
 
 const POLL_MS = 30 * 1000; // how often the alarm re-checks while someone's disconnected
+const ROOM_PREFIX = 'room:';
 
 export class Lobby {
   constructor(state) {
     this.state = state;
     this.sockets = new Map(); // playerId -> WebSocket
+    this.loaded = false;      // has room state been read from storage this wake?
+  }
+
+  // Room state has to come out of storage, not memory. The WebSocket
+  // Hibernation API deliberately evicts this object between messages —
+  // that's the whole point of it — which wipes rooms.js's module-level Map
+  // exactly the way it wipes this.sockets. Sockets are rebuilt in
+  // rebuildSockets(); this is the equivalent for the rooms themselves.
+  // Without it, a hibernation mid-game left findRoomOf() returning null and
+  // every later move silently did nothing.
+  async load() {
+    if (this.loaded) return;
+    const stored = await this.state.storage.list({ prefix: ROOM_PREFIX });
+    hydrate([...stored.values()]);
+    this.loaded = true;
+  }
+
+  // Writes back only the rooms that actually changed during this message.
+  // One key per room rather than a single blob: keeps each write small and
+  // avoids any chance of hitting the per-value size limit as rooms pile up.
+  async persist() {
+    const { changed, removed } = drainChanges();
+    const writes = [];
+    for (const room of changed)
+      writes.push(this.state.storage.put(ROOM_PREFIX + room.code, room));
+    for (const code of removed)
+      writes.push(this.state.storage.delete(ROOM_PREFIX + code));
+    if (writes.length) await Promise.all(writes);
   }
 
   async fetch(request) {
@@ -45,8 +77,14 @@ export class Lobby {
     this.rebuildSockets();
     this.sockets.set(playerId, ws);
 
+    await this.load();
     const outbound = handle(playerId, msg);
+    await this.persist();
     for (const { to, msg: m } of outbound) this.sendTo(to, m);
+
+    // Keep the alarm loop alive while any room exists, so the abandoned
+    // sweep eventually reclaims rooms nobody came back to.
+    if (needsAlarm()) await this.state.storage.setAlarm(Date.now() + POLL_MS);
   }
 
   // A closed socket is just that — a closed connection, not a departure.
@@ -58,7 +96,9 @@ export class Lobby {
     this.rebuildSockets();
     const playerId = ws.deserializeAttachment();
     this.sockets.delete(playerId);
+    await this.load();
     markDisconnected(playerId);
+    await this.persist();
     await this.state.storage.setAlarm(Date.now() + POLL_MS);
   }
 
@@ -72,10 +112,14 @@ export class Lobby {
   // goes quiet once nothing's waiting, and gets re-armed by the next
   // webSocketClose.
   async alarm() {
+    await this.load();
     const outbound = sweepStale();
+    sweepAbandoned();
+    await this.persist();
     this.rebuildSockets();
     for (const { to, msg } of outbound) this.sendTo(to, msg);
-    if (hasPendingDisconnects()) await this.state.storage.setAlarm(Date.now() + POLL_MS);
+    if (hasPendingDisconnects() || needsAlarm())
+      await this.state.storage.setAlarm(Date.now() + POLL_MS);
   }
 
   sendTo(playerId, msg) {

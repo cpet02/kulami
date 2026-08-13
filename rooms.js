@@ -6,7 +6,55 @@ import * as G from './game.js';
 import layouts from './layouts.json' with { type: 'json' };
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I/O/0/1
+
+// In-memory working set. This is a CACHE, not the source of truth: the
+// Durable Object hibernates between moves and that wipes module state, so
+// the Worker rehydrates this from DO storage on every wake (see hydrate)
+// and writes back whatever changed (see drainChanges). Before that existed,
+// a hibernation mid-game silently dropped the room and every subsequent
+// move vanished with no error.
 const rooms = new Map(); // code -> {players:[{id,colour,connected}], state, level, seq}
+
+// Codes touched since the last drain, so the Worker writes only what moved
+// rather than rewriting every room on every message.
+const dirty = new Set();
+const removed = new Set();
+
+// Call after ANY mutation to a room. Also stamps last-activity, which is
+// what the abandoned-room sweep keys off.
+function touch(room) {
+  room.touchedAt = Date.now();
+  dirty.add(room.code);
+  removed.delete(room.code);
+}
+
+function drop(code) {
+  rooms.delete(code);
+  dirty.delete(code);
+  removed.add(code);
+}
+
+// --- persistence bridge (called only by worker.js) ----------------------
+
+// Replaces the working set with what came out of storage. Called on each
+// wake before any message is handled.
+function hydrate(roomList) {
+  rooms.clear();
+  dirty.clear();
+  removed.clear();
+  for (const room of roomList || []) if (room && room.code) rooms.set(room.code, room);
+}
+
+// Hands back the pending writes and clears them. Rooms are stored one key
+// each rather than as a single blob: a per-room key keeps writes small and
+// avoids any chance of bumping the per-value size limit as rooms pile up.
+function drainChanges() {
+  const changed = [...dirty].map(c => rooms.get(c)).filter(Boolean);
+  const gone = [...removed];
+  dirty.clear();
+  removed.clear();
+  return { changed, removed: gone };
+}
 
 function makeCode() {
   let code;
@@ -53,6 +101,7 @@ function handle(playerId, msg) {
         },
       };
       rooms.set(code, room);
+      touch(room);
       return [{ to: playerId, msg: { type: 'created', code } }];
     }
 
@@ -69,12 +118,14 @@ function handle(playerId, msg) {
         // just reattach rather than treating this as a new player.
         existing.connected = true;
         existing.disconnectedAt = null;
+        touch(room);
         return broadcast(room);
       }
       if (room.players.length >= 2) return [{ to: playerId, msg: { type: 'error', message: 'Room is full' } }];
 
       room.players.push({ id: playerId, colour: null, connected: true });
       deal(room);
+      touch(room);
       return broadcast(room);
     }
 
@@ -101,6 +152,7 @@ function handle(playerId, msg) {
 
       room.state = G.applyMove(room.state, msg.r, msg.c);
       room.seq++;
+      touch(room);
       return broadcast(room);
     }
 
@@ -108,6 +160,7 @@ function handle(playerId, msg) {
       const room = findRoomOf(playerId);
       if (!room || room.players.length < 2) return [];
       deal(room);
+      touch(room);
       return broadcast(room);
     }
 
@@ -170,7 +223,7 @@ function markDisconnected(playerId) {
   const room = findRoomOf(playerId);
   if (!room) return [];
   const p = room.players.find(x => x.id === playerId);
-  if (p) { p.connected = false; p.disconnectedAt = Date.now(); }
+  if (p) { p.connected = false; p.disconnectedAt = Date.now(); touch(room); }
   return [];
 }
 
@@ -190,6 +243,25 @@ function sweepStale(maxAgeMs = DISCONNECT_TIMEOUT_MS) {
 // Whether any room still has a disconnected-but-not-yet-timed-out seat —
 // the Worker uses this to decide whether to keep polling via alarm() or
 // let the loop go quiet.
+// Rooms whose players all vanished without an explicit Quit used to just
+// leak — harmless while state was in memory (hibernation cleared it), but
+// now that rooms persist they'd accumulate in storage forever. Anything
+// untouched for this long is gone for good, so reclaim it.
+const ABANDONED_MS = 2 * 60 * 60 * 1000; // 2 hours
+
+function sweepAbandoned(maxAgeMs = ABANDONED_MS) {
+  const now = Date.now();
+  for (const room of [...rooms.values()])
+    if (now - (room.touchedAt || 0) >= maxAgeMs) drop(room.code);
+}
+
+// True while anything still needs the alarm loop running — either a seat
+// waiting out its disconnect timeout, or any room at all still alive and
+// eligible for the abandoned sweep.
+function needsAlarm() {
+  return rooms.size > 0;
+}
+
 function hasPendingDisconnects() {
   for (const room of rooms.values())
     if (room.players.some(p => !p.connected)) return true;
@@ -200,10 +272,15 @@ function leaveRoom(playerId) {
   const room = findRoomOf(playerId);
   if (!room) return [];
   room.players = room.players.filter(p => p.id !== playerId);
-  if (room.players.length === 0) { rooms.delete(room.code); return []; }
+  if (room.players.length === 0) { drop(room.code); return []; }
+  touch(room);
   return room.players.map(p => ({
     to: p.id, msg: { type: 'opponentLeft' },
   }));
 }
 
-export { handle, leaveRoom, markDisconnected, sweepStale, hasPendingDisconnects, findRoomOf, rooms };
+export {
+  handle, leaveRoom, markDisconnected, sweepStale, sweepAbandoned,
+  hasPendingDisconnects, needsAlarm, findRoomOf, rooms,
+  hydrate, drainChanges,
+};
