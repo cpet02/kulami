@@ -50,24 +50,33 @@ let heartbeatTimer = null;
 
 function connect(onOpen) {
   ws = new WebSocket(`wss://${WORKER_HOST}/ws`);
+  console.log('WS OPENING');
   ws.onopen = () => {
+    console.log('WS OPEN');
     onOpen();
     clearInterval(heartbeatTimer);
     heartbeatTimer = setInterval(() => send({ type: 'ping' }), 20000);
   };
   ws.onmessage = e => onMessage(JSON.parse(e.data));
-  ws.onclose = () => {
+  ws.onclose = (ev) => {
+    console.log('WS CLOSED', 'code:', ev.code, 'reason:', ev.reason, 'wasClean:', ev.wasClean);
     clearInterval(heartbeatTimer);
     if (mode === 'net') toast('Disconnected');
   };
-  ws.onerror = () => showErr('Connection failed');
+  ws.onerror = (ev) => { console.log('WS ERROR', ev); showErr('Connection failed'); };
 }
 
 function send(msg) {
-  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ...msg, cid: clientId }));
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    console.log('OUT', msg.type, msg);
+    ws.send(JSON.stringify({ ...msg, cid: clientId }));
+  } else {
+    console.log('SEND SKIPPED (socket not open)', msg.type, ws && ws.readyState);
+  }
 }
 
 function onMessage(msg) {
+  console.log('IN', msg.type, msg);
   switch (msg.type) {
     case 'created':
       roomCode = msg.code;
@@ -227,8 +236,9 @@ function newSoloGame() {
 }
 
 function backToMenu() {
+  console.log('backToMenu() called, mode=', mode);
   if (mode === 'net') { send({ type: 'leave' }); forgetActiveRoom(); }
-  if (ws) { ws.close(); ws = null; }
+  if (ws) { console.log('closing ws'); ws.close(); ws = null; }
   mode = null; state = null; tentative = null;
   $('overlay').classList.add('hidden');
   $('app').classList.add('hidden');
