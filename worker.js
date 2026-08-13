@@ -1,4 +1,6 @@
-import { handle, markDisconnected } from './rooms.js';
+import { handle, markDisconnected, sweepStale, hasPendingDisconnects } from './rooms.js';
+
+const POLL_MS = 30 * 1000; // how often the alarm re-checks while someone's disconnected
 
 export class Lobby {
   constructor(state) {
@@ -49,19 +51,31 @@ export class Lobby {
 
   // A closed socket is just that — a closed connection, not a departure.
   // The room (and this player's seat in it) is a persistent entity that
-  // outlives any single connection; only an explicit 'leave' message
-  // vacates a seat (handled in webSocketMessage -> rooms.handle). Here we
-  // just mark the seat as disconnected so state broadcasts can reflect it,
-  // and stop routing messages to this dead socket.
+  // outlives any single connection; only an explicit 'leave' message (or
+  // the timeout below) vacates a seat. Here we mark the seat disconnected
+  // and arm the alarm so it eventually gets swept if nobody reconnects.
   async webSocketClose(ws) {
     this.rebuildSockets();
     const playerId = ws.deserializeAttachment();
     this.sockets.delete(playerId);
     markDisconnected(playerId);
+    await this.state.storage.setAlarm(Date.now() + POLL_MS);
   }
 
   async webSocketError(ws) {
     await this.webSocketClose(ws);
+  }
+
+  // Frees any seat that's been disconnected too long (rooms otherwise
+  // live forever — someone has to evict a seat nobody's coming back to).
+  // Reschedules itself while any room still has a pending disconnect;
+  // goes quiet once nothing's waiting, and gets re-armed by the next
+  // webSocketClose.
+  async alarm() {
+    const outbound = sweepStale();
+    this.rebuildSockets();
+    for (const { to, msg } of outbound) this.sendTo(to, msg);
+    if (hasPendingDisconnects()) await this.state.storage.setAlarm(Date.now() + POLL_MS);
   }
 
   sendTo(playerId, msg) {

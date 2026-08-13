@@ -97,13 +97,22 @@ main { flex: 1; display: flex; align-items: center; justify-content: center; min
   cursor: pointer;
 }
 
-/* Previous-move markers: thin coloured outline on the tile itself (not the
-   marble) for the most recent red placement and the most recent black
-   placement. Uses `outline`, not a border/box-shadow ring, so it follows
-   the cell's actual box — including the rounded corners from .eT/.eB/.eL/.eR
-   — without needing separate JS sizing math like the hole/marble do. */
-.cell.prev-red { outline: 2px solid var(--red-hi); outline-offset: -2px; }
-.cell.prev-black { outline: 2px solid #9a9a9a; outline-offset: -2px; }
+/* Blocked-panel markers: outline the panel(s) the two most recent moves
+   were played in — those are exactly the panels off-limits for the next
+   move (see blockedPanels() in game.js), so this shows the opponent where
+   they CANNOT play. Coloured by whoever played there. Applied per-cell but
+   only on the sides that are the panel's true outer boundary (same eT/eB/
+   eL/eR flags used for the panel-seam gaps), so a multi-cell panel gets a
+   single outline around its whole shape rather than a grid of individual
+   cell borders. */
+.cell.prev-red.eT { border-top: 2px solid var(--red-hi); }
+.cell.prev-red.eB { border-bottom: 2px solid var(--red-hi); }
+.cell.prev-red.eL { border-left: 2px solid var(--red-hi); }
+.cell.prev-red.eR { border-right: 2px solid var(--red-hi); }
+.cell.prev-black.eT { border-top: 2px solid #9a9a9a; }
+.cell.prev-black.eB { border-bottom: 2px solid #9a9a9a; }
+.cell.prev-black.eL { border-left: 2px solid #9a9a9a; }
+.cell.prev-black.eR { border-right: 2px solid #9a9a9a; }
 
 /* ---- footer ---- */
 footer { display: flex; gap: 8px; padding: 12px 4px calc(12px + env(safe-area-inset-bottom)); }
@@ -179,6 +188,17 @@ button.big { padding: 17px; font-size: 17px; }
   background: rgba(0,0,0,.8); color: #fff; padding: 10px 18px;
   border-radius: 20px; font-size: 14px; z-index: 50;
 }
+
+/* ---- view-board floating button (shown while overlay is hidden after
+   the game ended, so the results panel can be brought back) ---- */
+.floatbtn {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  background: #ffd84d; color: #2a2000; border: 0;
+  padding: 12px 22px; border-radius: 24px; font-size: 14px; font-weight: 700;
+  font-family: inherit; box-shadow: 0 4px 14px rgba(0,0,0,.4); z-index: 40;
+}
+.floatbtn.hidden { display: none; }
 
 /* board dims out when it isn't your turn */
 #board.notmine { opacity: .82; }

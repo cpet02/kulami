@@ -67,6 +67,7 @@ function handle(playerId, msg) {
         // is a persistent entity independent of any one connection, so we
         // just reattach rather than treating this as a new player.
         existing.connected = true;
+        existing.disconnectedAt = null;
         return broadcast(room);
       }
       if (room.players.length >= 2) return [{ to: playerId, msg: { type: 'error', message: 'Room is full' } }];
@@ -152,14 +153,38 @@ function findRoomOf(playerId) {
 // backgrounded app) — the room is a persistent entity, not owned by the
 // connection, so the seat stays reserved and the room stays alive. The
 // same cid can reattach later via 'join' (see the reconnect branch above).
-// No timers, no forced eviction: the seat is free only via an explicit
-// 'leave'.
+// Freed automatically only after DISCONNECT_TIMEOUT_MS with no reconnect
+// (see sweepStale, driven by the Worker's alarm) — otherwise via 'leave'.
+const DISCONNECT_TIMEOUT_MS = 2 * 60 * 1000; // 2 minutes
+
 function markDisconnected(playerId) {
   const room = findRoomOf(playerId);
   if (!room) return [];
   const p = room.players.find(x => x.id === playerId);
-  if (p) p.connected = false;
+  if (p) { p.connected = false; p.disconnectedAt = Date.now(); }
   return [];
+}
+
+// Called from the Worker's alarm handler. Evicts anyone who's been
+// disconnected longer than maxAgeMs, same effect as an explicit leave
+// (frees the seat, notifies whoever's left, deletes empty rooms).
+function sweepStale(maxAgeMs = DISCONNECT_TIMEOUT_MS) {
+  const now = Date.now();
+  const outbound = [];
+  for (const room of [...rooms.values()]) {
+    const stale = room.players.filter(p => !p.connected && (now - (p.disconnectedAt || 0)) >= maxAgeMs);
+    for (const p of stale) outbound.push(...leaveRoom(p.id));
+  }
+  return outbound;
+}
+
+// Whether any room still has a disconnected-but-not-yet-timed-out seat —
+// the Worker uses this to decide whether to keep polling via alarm() or
+// let the loop go quiet.
+function hasPendingDisconnects() {
+  for (const room of rooms.values())
+    if (room.players.some(p => !p.connected)) return true;
+  return false;
 }
 
 function leaveRoom(playerId) {
@@ -172,4 +197,4 @@ function leaveRoom(playerId) {
   }));
 }
 
-export { handle, leaveRoom, markDisconnected, findRoomOf, rooms };
+export { handle, leaveRoom, markDisconnected, sweepStale, hasPendingDisconnects, findRoomOf, rooms };

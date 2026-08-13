@@ -261,12 +261,21 @@ function backToMenu() {
   mode = null; state = null; tentative = null; roomCode = null;
   clearRoom();
   $('overlay').classList.add('hidden');
+  $('showResultsBtn').classList.add('hidden');
   $('app').classList.add('hidden');
   $('lobby').classList.remove('hidden');
   show('lobbyMain');
 }
 $('quitBtn').onclick = backToMenu;
 $('ovClose').onclick = backToMenu;
+$('ovView').onclick = () => {
+  $('overlay').classList.add('hidden');
+  $('showResultsBtn').classList.remove('hidden');
+};
+$('showResultsBtn').onclick = () => {
+  $('overlay').classList.remove('hidden');
+  $('showResultsBtn').classList.add('hidden');
+};
 $('ovAgain').onclick = () => {
   $('overlay').classList.add('hidden');
   if (mode === 'solo') newSoloGame();
@@ -279,6 +288,7 @@ function startGameUI() {
   $('lobby').classList.add('hidden');
   $('app').classList.remove('hidden');
   $('overlay').classList.add('hidden');
+  $('showResultsBtn').classList.add('hidden');
   buildBoard();
   refresh();
 }
@@ -348,10 +358,11 @@ function refresh() {
   const mine = myTurn();
   $('board').classList.toggle('notmine', !mine);
 
-  // Most recent placement per colour — an at-a-glance reminder of where
-  // each side just played, independent of whose turn it is now.
-  const prevRed = [...state.history].reverse().find(h => h.colour === G.RED);
-  const prevBlack = [...state.history].reverse().find(h => h.colour === G.BLACK);
+  // Blocked-panel markers: the last two moves' panels are exactly what's
+  // off-limits next turn (mirrors blockedPanels() in game.js), coloured by
+  // whoever played there.
+  const blockedByPanel = new Map(); // panelId -> colour
+  for (const h of state.history.slice(-2)) blockedByPanel.set(h.panelId, h.colour);
 
   for (const el of $('board').children) {
     const r = +el.dataset.r, c = +el.dataset.c;
@@ -362,8 +373,9 @@ function refresh() {
     hole.innerHTML = '';
 
     el.classList.remove('prev-red', 'prev-black');
-    if (prevRed && prevRed.r === r && prevRed.c === c) el.classList.add('prev-red');
-    if (prevBlack && prevBlack.r === r && prevBlack.c === c) el.classList.add('prev-black');
+    const blockedColour = cell && blockedByPanel.get(cell.panelId);
+    if (blockedColour === G.RED) el.classList.add('prev-red');
+    else if (blockedColour === G.BLACK) el.classList.add('prev-black');
 
     if (cell.marble) {
       hole.appendChild(marbleEl(cell.marble, false));
