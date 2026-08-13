@@ -70,6 +70,9 @@ main { flex: 1; display: flex; align-items: center; justify-content: center; min
 }
 
 .hole {
+  /* Fallback only — JS (sizeHoles in main.js) sets explicit px width/height
+     right after layout, since %-width + aspect-ratio isn't reliably square
+     here (asymmetric .eT/.eB/.eL/.eR margins + flex aspect-ratio quirks). */
   width: 72%; aspect-ratio: 1; border-radius: 50%;
   background: var(--hole);
   box-shadow: inset 0 2px 3px rgba(0,0,0,.35);

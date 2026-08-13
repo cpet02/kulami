@@ -257,7 +257,32 @@ function buildBoard() {
       b.appendChild(el);
     }
   }
+
+  // CSS alone (%-width + aspect-ratio) doesn't reliably keep holes circular:
+  // the .eT/.eB/.eL/.eR margins make individual cells non-square even though
+  // the grid tracks are square, and aspect-ratio has known quirks with flex
+  // children (especially iOS Safari). Measure real rendered size instead.
+  requestAnimationFrame(sizeHoles);
 }
+
+function sizeHoles() {
+  for (const el of $('board').children) {
+    if (el.classList.contains('void')) continue;
+    const hole = el.firstChild;
+    if (!hole) continue;
+    const rect = el.getBoundingClientRect();
+    const d = Math.round(Math.min(rect.width, rect.height) * 0.72);
+    hole.style.width = d + 'px';
+    hole.style.height = d + 'px';
+  }
+}
+
+let resizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(sizeHoles, 100);
+});
+window.addEventListener('orientationchange', () => setTimeout(sizeHoles, 150));
 
 function refresh() {
   legalSet = new Set(G.legalMoves(state).map(m => key(m.r, m.c)));
