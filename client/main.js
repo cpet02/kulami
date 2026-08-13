@@ -45,7 +45,11 @@ const myTurn = () => state && !state.over &&
 // Fill this in once the Worker is deployed, e.g. 'kulami.you.workers.dev'
 // (or your custom domain route). Pages serves the static client from a
 // different origin than the Worker, so this can't be same-origin anymore.
+// Same-origin: a Worker Route on `playpanels.app/ws*` overlays the Pages
+// custom domain, so the client and the Worker share a hostname and this
+// needs no hardcoded host. Kept below purely as a one-line revert path.
 const WORKER_HOST = 'kulami.christian-petricca02.workers.dev';
+const WS_URL = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
 
 let heartbeatTimer = null;
 let intentionalClose = false; // set right before a deliberate Quit/leave
@@ -66,7 +70,7 @@ function connect(onOpen) {
   reconnectAttempts = 0;
   intentionalClose = false;
 
-  ws = new WebSocket(`wss://${WORKER_HOST}/ws`);
+  ws = new WebSocket(WS_URL);
   const self = ws;
   ws.onopen = () => {
     if (ws !== self) return;   // superseded while connecting
