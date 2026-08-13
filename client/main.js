@@ -14,7 +14,7 @@ function getClientId() {
 const clientId = getClientId();
 
 let ws = null;
-let mode = null;          // 'solo' | 'net'
+let mode = null;          // 'solo' | 'bot' | 'net'
 let state = null;
 let myColour = null;      // in solo this is always the side to move
 let seq = 0;
@@ -23,6 +23,9 @@ let tentative = null;
 let legalSet = new Set();
 let layouts = null;       // only needed for solo play
 let roomCode = null;
+let botDifficulty = 3;    // 1-5, only meaningful in mode 'bot'
+let botTimer = null;
+let suppressAnim = false; // true during a bulk repaint (see syncMarble)
 
 // Surviving a full page reload/tab close needs the room code to outlive
 // the JS variable above — cid is already persistent (localStorage), so
@@ -33,7 +36,9 @@ const saveRoom = code => localStorage.setItem(ROOM_KEY, code);
 const clearRoom = () => localStorage.removeItem(ROOM_KEY);
 
 const key = (r, c) => `${r},${c}`;
-const myTurn = () => state && !state.over && (mode === 'solo' || state.turn === myColour);
+// In 'solo' both seats are the human's. In 'bot' only myColour is.
+const myTurn = () => state && !state.over &&
+  (mode === 'solo' || state.turn === myColour);
 
 /* ================= networking ================= */
 
@@ -100,7 +105,7 @@ function onMessage(msg) {
       level = msg.level;
       myColour = msg.yourColour;
       tentative = null;
-      if (fresh || $('app').classList.contains('hidden')) startGameUI();
+      if (fresh || $('app').classList.contains('hidden') || layoutChanged()) startGameUI();
       else refresh();
       break;
     }
@@ -197,11 +202,36 @@ $('boardUp').onclick = () => setBoardNum((boardChoice < 0 ? 1 : boardChoice + 1)
 $('randomBtn').onclick = setRandom;
 renderPreview();
 
+// ---- marble count: slider plus an explicit "back to default" button, so
+// the standard 28-each game is always one tap away and it's obvious when
+// you've deviated from it. Purely a strategy knob — scoring is untouched. ----
+
+const DEFAULT_MARBLES = 28;
+let marbleCount = DEFAULT_MARBLES;
+
+function setMarbles(n, { isDefault = false } = {}) {
+  marbleCount = Math.max(5, Math.min(40, Math.round(n) || DEFAULT_MARBLES));
+  $('marbleRange').value = marbleCount;
+  $('marbleVal').textContent = marbleCount;
+  $('marbleDefBtn').classList.toggle('active',
+    isDefault || marbleCount === DEFAULT_MARBLES);
+}
+
+$('marbleRange').addEventListener('input', () => setMarbles(+$('marbleRange').value));
+$('marbleDefBtn').onclick = () => setMarbles(DEFAULT_MARBLES, { isDefault: true });
+setMarbles(DEFAULT_MARBLES, { isDefault: true });
+
+$('diffRange').addEventListener('input', () => {
+  botDifficulty = +$('diffRange').value;
+  $('diffVal').textContent = botDifficulty;
+});
+
 function gameOptions() {
   return {
     level: +$('levelSel').value,
     boardIndex: boardChoice,          // -1 = server picks at random
     firstColour: $('firstSel').value, // 'random' | 'red' | 'black'
+    marbles: marbleCount,             // host's choice governs in net play
   };
 }
 
@@ -241,6 +271,16 @@ $('soloBtn').onclick = async () => {
   newSoloGame();
 };
 
+$('botBtn').onclick = async () => {
+  mode = 'bot';
+  botDifficulty = +$('diffRange').value;
+  await ensureLayouts();
+  newSoloGame();
+};
+
+// Covers both local modes. In 'bot' the human is always Red and the CPU is
+// Black — the "First move" setting still decides who actually starts, so
+// picking Black there is how you play second.
 function newSoloGame() {
   const o = gameOptions();
   level = o.level;
@@ -250,14 +290,40 @@ function newSoloGame() {
   const first = o.firstColour === 'random'
     ? (Math.random() < 0.5 ? G.RED : G.BLACK)
     : o.firstColour;
-  state = G.createState(layout, first);
+  state = G.createState(layout, first, o.marbles);
+  myColour = mode === 'bot' ? G.RED : null;
   tentative = null;
+  clearTimeout(botTimer);
   startGameUI();
+  maybeBotMove();
+}
+
+/* ================= bot ================= */
+
+// The search is synchronous and can take ~100ms at difficulty 5, so it runs
+// on a timeout: that lets the "Thinking…" label paint first, and gives a
+// short beat so the CPU's reply doesn't appear instantly on top of yours.
+function maybeBotMove() {
+  if (mode !== 'bot' || !state || state.over) return;
+  if (state.turn === myColour) return;
+  clearTimeout(botTimer);
+  $('subLabel').textContent = 'Thinking…';
+  $('subLabel').classList.add('thinking');
+  botTimer = setTimeout(() => {
+    if (mode !== 'bot' || !state || state.over || state.turn === myColour) return;
+    const move = globalThis.KulamiBot.chooseMove(state, level, botDifficulty);
+    $('subLabel').classList.remove('thinking');
+    if (!move) return;
+    state = G.applyMove(state, move.r, move.c);
+    refresh();
+  }, 380);
 }
 
 function backToMenu() {
   if (mode === 'net') { intentionalClose = true; send({ type: 'leave' }); }
   if (ws) { ws.close(); ws = null; }
+  clearTimeout(botTimer);
+  $('subLabel').classList.remove('thinking');
   mode = null; state = null; tentative = null; roomCode = null;
   clearRoom();
   $('overlay').classList.add('hidden');
@@ -278,7 +344,7 @@ $('showResultsBtn').onclick = () => {
 };
 $('ovAgain').onclick = () => {
   $('overlay').classList.add('hidden');
-  if (mode === 'solo') newSoloGame();
+  if (mode === 'solo' || mode === 'bot') newSoloGame();
   else send({ type: 'rematch' });
 };
 
@@ -290,10 +356,25 @@ function startGameUI() {
   $('overlay').classList.add('hidden');
   $('showResultsBtn').classList.add('hidden');
   buildBoard();
+  // A fresh board / rejoin / rematch repaints many cells at once; animating
+  // all of them is exactly the noise we're avoiding.
+  suppressAnim = true;
   refresh();
+  suppressAnim = false;
 }
 
+// Signature of the board's shape. A rematch can deal a different layout
+// (random board), and refresh() alone would then paint the new state onto
+// the old grid — so compare and rebuild when the shape actually changes.
+let builtSig = null;
+function boardSig(st) {
+  return st ? `${st.rows}x${st.cols}:` +
+    st.cells.map(c => (c ? c.panelId : 'v')).join(',') : '';
+}
+function layoutChanged() { return boardSig(state) !== builtSig; }
+
 function buildBoard() {
+  builtSig = boardSig(state);
   const b = $('board');
   b.innerHTML = '';
   b.style.gridTemplateColumns = `repeat(${state.cols}, 1fr)`;
@@ -370,7 +451,6 @@ function refresh() {
     if (!cell) continue;
 
     const hole = el.children[0];
-    hole.innerHTML = '';
 
     el.classList.remove('prev-red', 'prev-black');
     const blockedColour = cell && blockedByPanel.get(cell.panelId);
@@ -378,12 +458,13 @@ function refresh() {
     else if (blockedColour === G.BLACK) el.classList.add('prev-black');
 
     if (cell.marble) {
-      hole.appendChild(marbleEl(cell.marble, false));
+      syncMarble(hole, cell.marble, false);
       el.classList.remove('legal');
     } else if (tentative && tentative.r === r && tentative.c === c) {
-      hole.appendChild(marbleEl(state.turn, true));
+      syncMarble(hole, state.turn, true);
       el.classList.remove('legal');
     } else {
+      syncMarble(hole, null, false);
       el.classList.toggle('legal', mine && !tentative && legalSet.has(key(r, c)));
     }
   }
@@ -418,7 +499,35 @@ function refresh() {
 function marbleEl(colour, ghost) {
   const m = document.createElement('div');
   m.className = `marble ${colour}${ghost ? ' ghost' : ''}`;
+  m.dataset.colour = colour;
   return m;
+}
+
+// Reconciles ONE hole to the marble it should be showing, reusing the
+// existing node whenever possible. This is what stops the whole board from
+// re-popping on every tap: refresh() used to wipe each hole and rebuild
+// every marble, so the CSS drop animation (then on .marble itself) fired
+// board-wide on any action. Now .drop is added only to a node that is
+// genuinely appearing, and a ghost being confirmed just loses its .ghost
+// class rather than being replaced — so the marble animates once, on
+// placement, and never again.
+function syncMarble(hole, colour, ghost) {
+  const existing = hole.firstChild;
+
+  if (!colour) { if (existing) existing.remove(); return; }
+
+  if (existing && existing.dataset.colour === colour) {
+    existing.classList.toggle('ghost', !!ghost);
+    return;
+  }
+
+  if (existing) existing.remove();
+  const m = marbleEl(colour, ghost);
+  if (!suppressAnim) {
+    m.classList.add('drop');
+    m.addEventListener('animationend', () => m.classList.remove('drop'), { once: true });
+  }
+  hole.appendChild(m);
 }
 
 /* ================= interaction ================= */
@@ -433,10 +542,11 @@ function onTap(r, c) {
 
 $('confirmBtn').onclick = () => {
   if (!tentative || !myTurn()) return;
-  if (mode === 'solo') {
+  if (mode === 'solo' || mode === 'bot') {
     state = G.applyMove(state, tentative.r, tentative.c);
     tentative = null;
     refresh();
+    maybeBotMove();
   } else {
     // optimistic: apply locally, server broadcast is authoritative
     send({ type: 'move', r: tentative.r, c: tentative.c, seq });
@@ -457,6 +567,44 @@ function toast(msg) {
   toastTimer = setTimeout(() => $('toast').classList.add('hidden'), 2000);
 }
 
+// Mini board for the results card: every panel filled with whoever took the
+// majority of it, grey where it's unclaimed (tied or empty). score() already
+// hands back an owners map (panelId -> 'red' | 'black' | null), so this is
+// pure presentation — no extra rules logic. Reuses edgeClasses() so panel
+// shapes read the same as the real board and the lobby preview.
+function renderBoxBoard(owners) {
+  const wrap = document.createElement('div');
+  wrap.className = 'miniboard';
+  wrap.style.gridTemplateColumns = `repeat(${state.cols}, 1fr)`;
+  wrap.style.gridTemplateRows = `repeat(${state.rows}, 1fr)`;
+
+  for (let r = 0; r < state.rows; r++) {
+    for (let c = 0; c < state.cols; c++) {
+      const cell = state.cells[r * state.cols + c];
+      const d = document.createElement('div');
+      if (!cell) {
+        d.className = 'mcell void';
+      } else {
+        const own = owners[cell.panelId];
+        const cls = own === G.RED ? 'own-red' : own === G.BLACK ? 'own-black' : 'own-none';
+        d.className = 'mcell ' + cls + ' ' +
+          edgeClasses(state.cells, state.rows, state.cols, r, c).join(' ');
+      }
+      wrap.appendChild(d);
+    }
+  }
+  return wrap;
+}
+
+function panelTally(owners) {
+  const t = { red: 0, black: 0, none: 0 };
+  for (const p of Object.values(state.panels)) {
+    const own = owners[p.id];
+    if (own === G.RED) t.red++; else if (own === G.BLACK) t.black++; else t.none++;
+  }
+  return t;
+}
+
 function showResult() {
   const s = G.score(state, level);
   const row = (l, a, b) => `<div class="row"><span>${l}</span><span>${a} — ${b}</span></div>`;
@@ -471,7 +619,15 @@ function showResult() {
   else verdict = s.winner === 'red' ? 'Red wins' : 'Black wins';
   html += `<div class="win">${verdict}</div>`;
 
+  const t = panelTally(s.owners);
+  html = `<div class="boxlegend">
+      <span><i class="swatch r"></i>Red ${t.red}</span>
+      <span><i class="swatch b"></i>Black ${t.black}</span>
+      <span><i class="swatch n"></i>Unclaimed ${t.none}</span>
+    </div>` + html;
+
   $('ovBody').innerHTML = html;
+  $('ovBody').prepend(renderBoxBoard(s.owners));
   $('overlay').classList.remove('hidden');
 }
 

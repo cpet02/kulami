@@ -49,6 +49,7 @@ function handle(playerId, msg) {
         opts: {
           boardIndex: normaliseBoard(msg.boardIndex),
           firstColour: normaliseFirst(msg.firstColour),
+          marbles: normaliseMarbles(msg.marbles),
         },
       };
       rooms.set(code, room);
@@ -121,12 +122,20 @@ const clampLevel = v => ([0, 1, 2].includes(+v) ? +v : 0);
 const normaliseBoard = v =>
   Number.isInteger(+v) && +v >= 0 && +v < layouts.length ? +v : -1; // -1 = random
 const normaliseFirst = v => (v === G.RED || v === G.BLACK ? v : 'random');
+// Per-player marble count. The HOST's choice governs the table, same as
+// board index and level — a joiner's local slider is ignored. Clamped to a
+// sane band; an over-filled board simply ends when no legal move remains,
+// an under-filled one just ends early, both harmless.
+const MIN_MARBLES = 5, MAX_MARBLES = 40;
+const normaliseMarbles = v =>
+  Number.isFinite(+v) ? Math.max(MIN_MARBLES, Math.min(MAX_MARBLES, Math.round(+v)))
+                      : G.MARBLES_PER_PLAYER;
 
 // Deals a fresh board into an existing room, honouring the host's settings.
 // Colours are reassigned each deal so a fixed "Red starts" doesn't mean the
 // same person always moves first.
 function deal(room) {
-  const { boardIndex, firstColour } = room.opts;
+  const { boardIndex, firstColour, marbles } = room.opts;
   const layout = boardIndex >= 0
     ? layouts[boardIndex]
     : layouts[Math.floor(Math.random() * layouts.length)];
@@ -139,7 +148,7 @@ function deal(room) {
     ? (Math.random() < 0.5 ? G.RED : G.BLACK)
     : firstColour;
 
-  room.state = G.createState(layout, first);
+  room.state = G.createState(layout, first, marbles);
   room.seq = 0;
 }
 

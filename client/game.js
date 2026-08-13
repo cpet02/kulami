@@ -3,7 +3,13 @@
 const RED = 'red', BLACK = 'black';
 const MARBLES_PER_PLAYER = 28;
 
-function createState(layout, firstPlayer) {
+// `marbles` is the per-player starting count (each player gets this many,
+// not this many between them). Defaults to the standard 28. Nothing else in
+// the engine hardcodes the count — legalMoves() reads marblesLeft[turn], so
+// a custom count propagates everywhere for free. Scoring is unaffected.
+function createState(layout, firstPlayer, marbles = MARBLES_PER_PLAYER) {
+  const n = Number.isFinite(+marbles) && +marbles > 0
+    ? Math.round(+marbles) : MARBLES_PER_PLAYER;
   const { rows, cols, panels } = layout;
   const cells = Array(rows * cols).fill(null);
   const panelMap = {};
@@ -17,7 +23,7 @@ function createState(layout, firstPlayer) {
     rows, cols, cells, panels: panelMap,
     turn: firstPlayer,
     history: [],                 // [{r,c,panelId,colour}]
-    marblesLeft: { [RED]: MARBLES_PER_PLAYER, [BLACK]: MARBLES_PER_PLAYER },
+    marblesLeft: { [RED]: n, [BLACK]: n },
     over: false,
   };
 }

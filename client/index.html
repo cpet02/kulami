@@ -18,6 +18,7 @@
       <button id="hostBtn" class="primary big">Host a game</button>
       <button id="joinBtn" class="ghost big">Join a game</button>
       <button id="soloBtn" class="ghost big">Pass &amp; play</button>
+      <button id="botBtn" class="ghost big">Play the computer</button>
     </div>
 
     <div id="waiting" class="hidden">
@@ -65,6 +66,23 @@
         </div>
       </div>
       <button type="button" id="randomBtn" class="ghost randombtn">Random board</button>
+
+      <div class="optrow">
+        <span>Marbles each</span>
+        <div class="boardpick">
+          <input type="range" id="marbleRange" min="5" max="40" value="28" class="slider">
+          <span id="marbleVal" class="slidernum">28</span>
+        </div>
+      </div>
+      <button type="button" id="marbleDefBtn" class="ghost randombtn active">Default (28 each)</button>
+
+      <div class="optrow" id="difficultyRow">
+        <span>CPU strength</span>
+        <div class="boardpick">
+          <input type="range" id="diffRange" min="1" max="5" value="3" class="slider">
+          <span id="diffVal" class="slidernum">3</span>
+        </div>
+      </div>
 
       <div id="preview"></div>
     </div>
@@ -115,6 +133,7 @@
   <button id="showResultsBtn" class="hidden floatbtn">Hide board</button>
 
   <script type="module" src="game.js"></script>
+  <script type="module" src="bot.js"></script>
   <script type="module" src="main.js"></script>
 </body>
 </html>
