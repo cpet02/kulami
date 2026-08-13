@@ -85,6 +85,12 @@ function broadcast(room) {
 function handle(playerId, msg) {
   switch (msg.type) {
 
+    // Keepalive only. Deliberately does nothing to room state — the Worker
+    // short-circuits these before touching storage, so a heartbeat every
+    // 20s per client never costs a read/write.
+    case 'ping':
+      return [{ to: playerId, msg: { type: 'pong' } }];
+
     case 'create': {
       const code = makeCode();
       const room = {
@@ -129,10 +135,11 @@ function handle(playerId, msg) {
       return broadcast(room);
     }
 
-    // Explicit quit — actually vacates the seat, unlike a dropped
+    // Explicit quit — tears the whole room down, unlike a dropped
     // connection (see markDisconnected, called from the Worker's
-    // webSocketClose). Freeing the seat here means the code could accept
-    // a fresh second player again.
+    // webSocketClose). Quitting is a deliberate "this game is over" from a
+    // human, so it ends the game for both seats even if the opponent is
+    // currently disconnected and can't be told right now.
     case 'leave': {
       return leaveRoom(playerId);
     }
@@ -268,15 +275,20 @@ function hasPendingDisconnects() {
   return false;
 }
 
+// A deliberate departure ends the ROOM, not just the seat. Leaving a
+// one-seat husk behind meant a host could Quit while the opponent was
+// X'ed out, and that opponent would later rejoin into a still-live room
+// whose game had already been abandoned. Deleting outright means the
+// rejoin correctly fails ('No such room') and drops them at the menu.
+// Note this also covers the timeout path: sweepStale() calls through here,
+// so a timed-out seat likewise closes the room rather than stranding the
+// remaining player in a game they can never finish.
 function leaveRoom(playerId) {
   const room = findRoomOf(playerId);
   if (!room) return [];
-  room.players = room.players.filter(p => p.id !== playerId);
-  if (room.players.length === 0) { drop(room.code); return []; }
-  touch(room);
-  return room.players.map(p => ({
-    to: p.id, msg: { type: 'opponentLeft' },
-  }));
+  const others = room.players.filter(p => p.id !== playerId);
+  drop(room.code);
+  return others.map(p => ({ to: p.id, msg: { type: 'opponentLeft' } }));
 }
 
 export {

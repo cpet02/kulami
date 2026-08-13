@@ -77,6 +77,11 @@ export class Lobby {
     this.rebuildSockets();
     this.sockets.set(playerId, ws);
 
+    // Heartbeats carry no state, and every client sends one every 20s.
+    // Answer them without hydrating from storage — otherwise idle rooms
+    // generate a storage read per client per 20s for no reason.
+    if (msg.type === 'ping') { this.sendTo(playerId, { type: 'pong' }); return; }
+
     await this.load();
     const outbound = handle(playerId, msg);
     await this.persist();
