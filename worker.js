@@ -97,9 +97,23 @@ export class Lobby {
   // outlives any single connection; only an explicit 'leave' message (or
   // the timeout below) vacates a seat. Here we mark the seat disconnected
   // and arm the alarm so it eventually gets swept if nobody reconnects.
+  // Sockets are keyed by cid, and a client that quits and immediately
+  // reconnects reuses its cid — so the OLD socket's close event would
+  // otherwise delete the NEW socket's entry and silently black-hole every
+  // later send. Only act if this exact socket is still the live one.
   async webSocketClose(ws) {
-    this.rebuildSockets();
     const playerId = ws.deserializeAttachment();
+    if (!playerId) return;
+    this.rebuildSockets();
+
+    const current = this.sockets.get(playerId);
+    if (current && current !== ws) return; // superseded by a newer connection
+
+    // Nor should a superseded socket mark the seat disconnected: the player
+    // is right there on a live connection.
+    for (const open of this.state.getWebSockets())
+      if (open !== ws && open.deserializeAttachment() === playerId) return;
+
     this.sockets.delete(playerId);
     await this.load();
     markDisconnected(playerId);

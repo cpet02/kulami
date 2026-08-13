@@ -5,6 +5,7 @@
   "scripts": {
     "start": "node server.js",
     "test": "node selfplay.js && node nettest.js",
+    "sync": "node -e \"const fs=require('fs');for(const f of ['game.js','bot.js','layouts.json'])fs.copyFileSync(f,'client/'+f),console.log('synced '+f)\"",
     "layouts": "node generate.js"
   },
   "dependencies": {

@@ -78,7 +78,10 @@ function stateFor(room, playerId) {
   };
 }
 
+// Belt-and-braces: no caller should ever broadcast a room that hasn't been
+// dealt, and a 'state' message carrying null is unrenderable by the client.
 function broadcast(room) {
+  if (!room.state) return [];
   return room.players.map(p => ({ to: p.id, msg: stateFor(room, p.id) }));
 }
 
@@ -125,6 +128,11 @@ function handle(playerId, msg) {
         existing.connected = true;
         existing.disconnectedAt = null;
         touch(room);
+        // A room with no opponent yet has no game state. Sending a 'state'
+        // message here hands the client state:null, which it renders as an
+        // empty board (host creates, socket drops, reconnect rejoins its
+        // own one-seat room). Put them back on the waiting screen instead.
+        if (!room.state) return [{ to: playerId, msg: { type: 'created', code } }];
         return broadcast(room);
       }
       if (room.players.length >= 2) return [{ to: playerId, msg: { type: 'error', message: 'Room is full' } }];

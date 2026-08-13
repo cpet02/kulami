@@ -54,8 +54,22 @@ let autoRejoining = false;    // true only for the page-load rejoin attempt
 const MAX_RECONNECT_ATTEMPTS = 5;
 
 function connect(onOpen) {
+  // Detach and close any previous socket first. Left alone, its onclose
+  // fires AFTER the new socket is assigned to `ws` and schedules a rejoin
+  // against whatever roomCode is current — which is how a fresh Host ends
+  // up rejoining a room that has no game yet.
+  if (ws) {
+    ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+    try { ws.close(); } catch {}
+  }
+  clearInterval(heartbeatTimer);
+  reconnectAttempts = 0;
+  intentionalClose = false;
+
   ws = new WebSocket(`wss://${WORKER_HOST}/ws`);
+  const self = ws;
   ws.onopen = () => {
+    if (ws !== self) return;   // superseded while connecting
     reconnectAttempts = 0;
     onOpen();
     clearInterval(heartbeatTimer);
@@ -63,6 +77,7 @@ function connect(onOpen) {
   };
   ws.onmessage = e => onMessage(JSON.parse(e.data));
   ws.onclose = () => {
+    if (ws !== self) return;   // an older socket closing; not our problem
     clearInterval(heartbeatTimer);
     if (mode !== 'net') return;
     if (intentionalClose) return;
@@ -99,6 +114,15 @@ function onMessage(msg) {
 
     case 'state': {
       autoRejoining = false;
+      // A room that exists but hasn't been dealt yet. Should no longer
+      // reach us (the server sends 'created' instead), but rendering a
+      // null state paints an empty board over the lobby, so refuse it.
+      if (!msg.state) {
+        $('app').classList.add('hidden');
+        $('lobby').classList.remove('hidden');
+        show('waiting');
+        break;
+      }
       const fresh = state === null;
       state = msg.state;
       seq = msg.seq;
@@ -414,6 +438,9 @@ function buildBoard() {
 }
 
 function sizeHoles() {
+  // Queued via requestAnimationFrame and the resize/orientation listeners,
+  // so it can land after backToMenu() has nulled the state.
+  if (!state) return;
   const board = $('board');
   const rect = board.getBoundingClientRect();
   const cellW = rect.width / state.cols;
