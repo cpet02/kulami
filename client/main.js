@@ -107,8 +107,7 @@ function onMessage(msg) {
 
     case 'opponentLeft':
       forgetActiveRoom();
-      toast('Opponent left');
-      setTimeout(backToMenu, 1400);
+      showOpponentLeftBanner();
       break;
 
     case 'error':
@@ -237,6 +236,7 @@ function newSoloGame() {
 
 function backToMenu() {
   console.log('backToMenu() called, mode=', mode);
+  clearOpponentLeftBanner();
   if (mode === 'net') { send({ type: 'leave' }); forgetActiveRoom(); }
   if (ws) { console.log('closing ws'); ws.close(); ws = null; }
   mode = null; state = null; tentative = null;
@@ -386,6 +386,56 @@ $('confirmBtn').onclick = () => {
 $('cancelBtn').onclick = () => { tentative = null; refresh(); };
 
 /* ================= misc ================= */
+
+let oppLeftTimer = null;
+let oppLeftEl = null;
+
+function showOpponentLeftBanner() {
+  clearOpponentLeftBanner(); // in case one is already showing somehow
+
+  let secondsLeft = 60;
+
+  oppLeftEl = document.createElement('div');
+  oppLeftEl.style.cssText = `
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+    background: #222; color: #fff; padding: 12px 16px; border-radius: 10px;
+    display: flex; align-items: center; gap: 12px; z-index: 9999;
+    font: 14px system-ui, sans-serif; box-shadow: 0 4px 16px rgba(0,0,0,.4);
+  `;
+
+  const label = document.createElement('span');
+  const btn = document.createElement('button');
+  btn.textContent = 'Leave now';
+  btn.style.cssText = `
+    background: #ffd75e; color: #222; border: none; border-radius: 6px;
+    padding: 6px 12px; font: inherit; font-weight: 600; cursor: pointer;
+  `;
+  btn.onclick = () => { clearOpponentLeftBanner(); backToMenu(); };
+
+  oppLeftEl.appendChild(label);
+  oppLeftEl.appendChild(btn);
+  document.body.appendChild(oppLeftEl);
+
+  const render = () => {
+    label.textContent = `Opponent left — game ends in ${secondsLeft}s`;
+  };
+  render();
+
+  oppLeftTimer = setInterval(() => {
+    secondsLeft--;
+    if (secondsLeft <= 0) {
+      clearOpponentLeftBanner();
+      backToMenu();
+      return;
+    }
+    render();
+  }, 1000);
+}
+
+function clearOpponentLeftBanner() {
+  if (oppLeftTimer) { clearInterval(oppLeftTimer); oppLeftTimer = null; }
+  if (oppLeftEl) { oppLeftEl.remove(); oppLeftEl = null; }
+}
 
 let toastTimer;
 function toast(msg) {
