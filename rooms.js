@@ -6,7 +6,7 @@ import * as G from './game.js';
 import layouts from './layouts.json' with { type: 'json' };
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I/O/0/1
-const rooms = new Map(); // code -> {players:[{id,colour}], state, level, seq}
+const rooms = new Map(); // code -> {players:[{id,colour,connected}], state, level, seq}
 
 function makeCode() {
   let code;
@@ -41,7 +41,7 @@ function handle(playerId, msg) {
       const code = makeCode();
       const room = {
         code,
-        players: [{ id: playerId, colour: null }],
+        players: [{ id: playerId, colour: null, connected: true }],
         state: null,
         seq: 0,
         level: clampLevel(msg.level),
@@ -59,21 +59,27 @@ function handle(playerId, msg) {
       const code = (msg.code || '').toUpperCase();
       const room = rooms.get(code);
       if (!room) return [{ to: playerId, msg: { type: 'error', message: 'No such room' } }];
-      if (room.players.some(p => p.id === playerId)) {
-        // already in this room (e.g. duplicate join) — just resend state
+
+      const existing = room.players.find(p => p.id === playerId);
+      if (existing) {
+        // Same cid rejoining a room it already has a seat in — this is the
+        // reconnect path (dropped socket, backgrounded tab, etc). The room
+        // is a persistent entity independent of any one connection, so we
+        // just reattach rather than treating this as a new player.
+        existing.connected = true;
         return broadcast(room);
       }
       if (room.players.length >= 2) return [{ to: playerId, msg: { type: 'error', message: 'Room is full' } }];
 
-      room.players.push({ id: playerId, colour: null });
+      room.players.push({ id: playerId, colour: null, connected: true });
       deal(room);
       return broadcast(room);
     }
 
-    // Explicit quit — frees the seat so someone else could join with the
-    // code again. A dropped socket (tab close, lost connection) is treated
-    // exactly the same way — see leaveRoom(), called from both here and
-    // from the Worker's webSocketClose.
+    // Explicit quit — actually vacates the seat, unlike a dropped
+    // connection (see markDisconnected, called from the Worker's
+    // webSocketClose). Freeing the seat here means the code could accept
+    // a fresh second player again.
     case 'leave': {
       return leaveRoom(playerId);
     }
@@ -142,6 +148,20 @@ function findRoomOf(playerId) {
   return null;
 }
 
+// A dropped socket (tab close without an explicit Quit, lost connection,
+// backgrounded app) — the room is a persistent entity, not owned by the
+// connection, so the seat stays reserved and the room stays alive. The
+// same cid can reattach later via 'join' (see the reconnect branch above).
+// No timers, no forced eviction: the seat is free only via an explicit
+// 'leave'.
+function markDisconnected(playerId) {
+  const room = findRoomOf(playerId);
+  if (!room) return [];
+  const p = room.players.find(x => x.id === playerId);
+  if (p) p.connected = false;
+  return [];
+}
+
 function leaveRoom(playerId) {
   const room = findRoomOf(playerId);
   if (!room) return [];
@@ -152,4 +172,4 @@ function leaveRoom(playerId) {
   }));
 }
 
-export { handle, leaveRoom, findRoomOf, rooms };
+export { handle, leaveRoom, markDisconnected, findRoomOf, rooms };

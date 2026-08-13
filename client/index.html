@@ -56,14 +56,15 @@
         </select>
       </label>
 
-      <label class="optrow">
+      <div class="optrow">
         <span>Board</span>
         <div class="boardpick">
-          <button type="button" id="boardPrev" class="tiny">&lsaquo;</button>
-          <span id="boardLabel">Random</span>
-          <button type="button" id="boardNext" class="tiny">&rsaquo;</button>
+          <button type="button" id="boardDown" class="tiny">&minus;</button>
+          <input type="number" id="boardNum" min="1" max="250" value="1" inputmode="numeric">
+          <button type="button" id="boardUp" class="tiny">+</button>
         </div>
-      </label>
+      </div>
+      <button type="button" id="randomBtn" class="ghost randombtn">Random board</button>
 
       <div id="preview"></div>
     </div>

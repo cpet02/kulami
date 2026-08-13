@@ -1,4 +1,4 @@
-import { handle, leaveRoom } from './rooms.js';
+import { handle, markDisconnected } from './rooms.js';
 
 export class Lobby {
   constructor(state) {
@@ -47,11 +47,17 @@ export class Lobby {
     for (const { to, msg: m } of outbound) this.sendTo(to, m);
   }
 
+  // A closed socket is just that — a closed connection, not a departure.
+  // The room (and this player's seat in it) is a persistent entity that
+  // outlives any single connection; only an explicit 'leave' message
+  // vacates a seat (handled in webSocketMessage -> rooms.handle). Here we
+  // just mark the seat as disconnected so state broadcasts can reflect it,
+  // and stop routing messages to this dead socket.
   async webSocketClose(ws) {
     this.rebuildSockets();
     const playerId = ws.deserializeAttachment();
     this.sockets.delete(playerId);
-    for (const { to, msg } of leaveRoom(playerId)) this.sendTo(to, msg);
+    markDisconnected(playerId);
   }
 
   async webSocketError(ws) {

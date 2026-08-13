@@ -1,8 +1,8 @@
 const G = globalThis.KulamiRules;
 const $ = id => document.getElementById(id);
 
-// Persistent identity so a reload/reconnect resumes the same seat instead
-// of looking like a brand-new player.
+// Persistent identity so a reconnect resumes the same seat instead of
+// looking like a brand-new player.
 function getClientId() {
   let id = localStorage.getItem('kulami_cid');
   if (!id) {
@@ -24,6 +24,14 @@ let legalSet = new Set();
 let layouts = null;       // only needed for solo play
 let roomCode = null;
 
+// Surviving a full page reload/tab close needs the room code to outlive
+// the JS variable above — cid is already persistent (localStorage), so
+// pairing it with a persisted room code lets a reload silently reattach
+// to the same still-alive room instead of landing back at the menu.
+const ROOM_KEY = 'kulami_room';
+const saveRoom = code => localStorage.setItem(ROOM_KEY, code);
+const clearRoom = () => localStorage.removeItem(ROOM_KEY);
+
 const key = (r, c) => `${r},${c}`;
 const myTurn = () => state && !state.over && (mode === 'solo' || state.turn === myColour);
 
@@ -35,10 +43,15 @@ const myTurn = () => state && !state.over && (mode === 'solo' || state.turn === 
 const WORKER_HOST = 'kulami.christian-petricca02.workers.dev';
 
 let heartbeatTimer = null;
+let intentionalClose = false; // set right before a deliberate Quit/leave
+let reconnectAttempts = 0;
+let autoRejoining = false;    // true only for the page-load rejoin attempt
+const MAX_RECONNECT_ATTEMPTS = 5;
 
 function connect(onOpen) {
   ws = new WebSocket(`wss://${WORKER_HOST}/ws`);
   ws.onopen = () => {
+    reconnectAttempts = 0;
     onOpen();
     clearInterval(heartbeatTimer);
     heartbeatTimer = setInterval(() => send({ type: 'ping' }), 20000);
@@ -46,7 +59,22 @@ function connect(onOpen) {
   ws.onmessage = e => onMessage(JSON.parse(e.data));
   ws.onclose = () => {
     clearInterval(heartbeatTimer);
-    if (mode === 'net') toast('Disconnected');
+    if (mode !== 'net') return;
+    if (intentionalClose) return;
+    // Dropped connection, not a deliberate Quit — the room keeps our seat,
+    // so just try to reattach. No user-facing "reconnect" flow needed:
+    // this is silent unless it fails outright.
+    if (roomCode && reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+      reconnectAttempts++;
+      toast('Reconnecting…');
+      setTimeout(() => {
+        if (mode === 'net' && !intentionalClose) {
+          connect(() => send({ type: 'join', code: roomCode }));
+        }
+      }, Math.min(1000 * reconnectAttempts, 4000));
+    } else if (roomCode) {
+      toast('Connection lost');
+    }
   };
   ws.onerror = () => showErr('Connection failed');
 }
@@ -59,11 +87,13 @@ function onMessage(msg) {
   switch (msg.type) {
     case 'created':
       roomCode = msg.code;
+      saveRoom(msg.code);
       $('codeDisplay').textContent = msg.code;
       show('waiting');
       break;
 
     case 'state': {
+      autoRejoining = false;
       const fresh = state === null;
       state = msg.state;
       seq = msg.seq;
@@ -81,6 +111,9 @@ function onMessage(msg) {
       break;
 
     case 'error':
+      // Auto-rejoin on load found nothing (room expired/both left) —
+      // don't strand the user on an error screen, just drop them at menu.
+      if (autoRejoining) { autoRejoining = false; clearRoom(); backToMenu(); break; }
       // a rejected move means our view was stale; server will resend state
       if ($('app').classList.contains('hidden')) showErr(msg.message);
       else toast(msg.message);
@@ -109,7 +142,7 @@ function edgeClasses(cells, rows, cols, r, c) {
 
 /* ================= lobby ================= */
 
-let boardChoice = -1;   // -1 = random, otherwise index into layouts
+let boardChoice = -1;   // -1 = random, otherwise index into layouts (0-based)
 
 async function ensureLayouts() {
   if (!layouts) layouts = await fetch('layouts.json').then(r => r.json());
@@ -140,16 +173,28 @@ async function renderPreview() {
     }
 }
 
-async function stepBoard(delta) {
-  const ls = await ensureLayouts();
-  // index -1 is "random", then 0..n-1; wrap around the whole range
-  boardChoice = ((boardChoice + 1 + delta) + (ls.length + 1)) % (ls.length + 1) - 1;
-  $('boardLabel').textContent = boardChoice < 0 ? 'Random' : `${boardChoice + 1} / ${ls.length}`;
+// ---- board selector: number field (1-250) + steppers, Random as its own
+// separate button so it isn't buried at one end of a long range. ----
+
+function setBoardNum(n, { fromRandom = false } = {}) {
+  n = Math.max(1, Math.min(250, Math.round(n) || 1));
+  boardChoice = n - 1;
+  $('boardNum').value = n;
+  $('randomBtn').classList.remove('active');
   renderPreview();
 }
 
-$('boardPrev').onclick = () => stepBoard(-1);
-$('boardNext').onclick = () => stepBoard(1);
+function setRandom() {
+  boardChoice = -1;
+  $('randomBtn').classList.add('active');
+  renderPreview();
+}
+
+$('boardNum').addEventListener('change', () => setBoardNum(+$('boardNum').value));
+$('boardNum').addEventListener('input', () => { $('randomBtn').classList.remove('active'); });
+$('boardDown').onclick = () => setBoardNum((boardChoice < 0 ? 1 : boardChoice + 1) - 1);
+$('boardUp').onclick = () => setBoardNum((boardChoice < 0 ? 1 : boardChoice + 1) + 1);
+$('randomBtn').onclick = setRandom;
 renderPreview();
 
 function gameOptions() {
@@ -169,16 +214,23 @@ function showErr(m) { $('lobbyErr').textContent = m; }
 
 $('hostBtn').onclick = () => {
   mode = 'net';
+  intentionalClose = false;
   connect(() => send({ type: 'create', ...gameOptions() }));
 };
 $('joinBtn').onclick = () => { show('joining'); $('codeInput').focus(); };
 $('joinBack').onclick = () => { show('lobbyMain'); };
-$('waitBack').onclick = () => { if (mode === 'net') send({ type: 'leave' }); if (ws) ws.close(); mode = null; show('lobbyMain'); };
+$('waitBack').onclick = () => {
+  if (mode === 'net') { intentionalClose = true; send({ type: 'leave' }); }
+  if (ws) ws.close();
+  mode = null; clearRoom(); show('lobbyMain');
+};
 $('joinGo').onclick = () => {
   const code = $('codeInput').value.trim().toUpperCase();
   if (code.length !== 4) return showErr('Codes are 4 letters');
   mode = 'net';
+  intentionalClose = false;
   roomCode = code;
+  saveRoom(code);
   connect(() => send({ type: 'join', code }));
 };
 $('codeInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('joinGo').click(); });
@@ -204,9 +256,10 @@ function newSoloGame() {
 }
 
 function backToMenu() {
-  if (mode === 'net') send({ type: 'leave' });
+  if (mode === 'net') { intentionalClose = true; send({ type: 'leave' }); }
   if (ws) { ws.close(); ws = null; }
-  mode = null; state = null; tentative = null;
+  mode = null; state = null; tentative = null; roomCode = null;
+  clearRoom();
   $('overlay').classList.add('hidden');
   $('app').classList.add('hidden');
   $('lobby').classList.remove('hidden');
@@ -252,28 +305,41 @@ function buildBoard() {
         const hole = document.createElement('div');
         hole.className = 'hole';
         el.appendChild(hole);
+
+        const ring = document.createElement('div');
+        ring.className = 'ring';
+        el.appendChild(ring);
+
         el.addEventListener('click', () => onTap(r, c));
       }
       b.appendChild(el);
     }
   }
 
-  // CSS alone (%-width + aspect-ratio) doesn't reliably keep holes circular:
-  // the .eT/.eB/.eL/.eR margins make individual cells non-square even though
-  // the grid tracks are square, and aspect-ratio has known quirks with flex
-  // children (especially iOS Safari). Measure real rendered size instead.
+  // CSS alone (%-width + aspect-ratio, or %-inset for the ring) doesn't
+  // reliably stay circular: the .eT/.eB/.eL/.eR margins make an individual
+  // cell's own box non-square even though the grid tracks are square, so
+  // any sizing derived from one cell's rect comes out oval — worse on
+  // panel-edge cells (which is why narrow 1-wide panels looked smaller).
+  // Instead, derive ONE diameter from the whole board's rect and apply it
+  // uniformly to every hole/marble/ring.
   requestAnimationFrame(sizeHoles);
 }
 
 function sizeHoles() {
-  for (const el of $('board').children) {
+  const board = $('board');
+  const rect = board.getBoundingClientRect();
+  const cellW = rect.width / state.cols;
+  const cellH = rect.height / state.rows;
+  const d = Math.round(Math.min(cellW, cellH) * 0.72);
+  const ringD = d + 8;
+
+  for (const el of board.children) {
     if (el.classList.contains('void')) continue;
-    const hole = el.firstChild;
-    if (!hole) continue;
-    const rect = el.getBoundingClientRect();
-    const d = Math.round(Math.min(rect.width, rect.height) * 0.72);
-    hole.style.width = d + 'px';
-    hole.style.height = d + 'px';
+    const hole = el.children[0];
+    const ring = el.children[1];
+    if (hole) { hole.style.width = d + 'px'; hole.style.height = d + 'px'; }
+    if (ring) { ring.style.width = ringD + 'px'; ring.style.height = ringD + 'px'; }
   }
 }
 
@@ -286,18 +352,26 @@ window.addEventListener('orientationchange', () => setTimeout(sizeHoles, 150));
 
 function refresh() {
   legalSet = new Set(G.legalMoves(state).map(m => key(m.r, m.c)));
-  const last = G.lastMove(state);
   const mine = myTurn();
   $('board').classList.toggle('notmine', !mine);
+
+  // Most recent placement per colour — an at-a-glance reminder of where
+  // each side just played, independent of whose turn it is now.
+  const prevRed = [...state.history].reverse().find(h => h.colour === G.RED);
+  const prevBlack = [...state.history].reverse().find(h => h.colour === G.BLACK);
 
   for (const el of $('board').children) {
     const r = +el.dataset.r, c = +el.dataset.c;
     const cell = state.cells[r * state.cols + c];
     if (!cell) continue;
 
-    const hole = el.firstChild;
+    const hole = el.children[0];
+    const ring = el.children[1];
     hole.innerHTML = '';
-    el.classList.toggle('lastmove', !!last && last.r === r && last.c === c);
+
+    ring.classList.remove('show-red', 'show-black');
+    if (prevRed && prevRed.r === r && prevRed.c === c) ring.classList.add('show-red');
+    if (prevBlack && prevBlack.r === r && prevBlack.c === c) ring.classList.add('show-black');
 
     if (cell.marble) {
       hole.appendChild(marbleEl(cell.marble, false));
@@ -318,6 +392,7 @@ function refresh() {
   $('scoreRed').classList.toggle('active', state.turn === G.RED);
   $('scoreBlack').classList.toggle('active', state.turn === G.BLACK);
 
+  const last = G.lastMove(state);
   $('turnLabel').textContent =
     state.over ? 'Game over'
     : mode === 'net'
@@ -395,3 +470,21 @@ function showResult() {
   $('ovBody').innerHTML = html;
   $('overlay').classList.remove('hidden');
 }
+
+/* ================= reload/reattach ================= */
+
+// Fires once on load. cid is already persistent; if we also have a saved
+// room code, silently try to reattach to that room's seat before showing
+// the menu. If the room's gone (both left, or it never existed), the
+// 'error' handler above cleans up and falls back to the normal menu.
+(function tryAutoRejoin() {
+  const saved = localStorage.getItem(ROOM_KEY);
+  if (!saved) return;
+  mode = 'net';
+  intentionalClose = false;
+  autoRejoining = true;
+  roomCode = saved;
+  $('codeDisplay').textContent = saved;
+  show('waiting');
+  connect(() => send({ type: 'join', code: saved }));
+})();

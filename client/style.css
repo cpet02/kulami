@@ -60,7 +60,10 @@ main { flex: 1; display: flex; align-items: center; justify-content: center; min
 .cell.void { background: transparent; }
 /* Panel separation: cells on a panel boundary get an outer margin, so the
    dark background shows through as a visible seam between panels while
-   cells inside the same panel stay tight together. */
+   cells inside the same panel stay tight together. Note this makes an
+   individual .cell's own box non-square — sizing for holes/marbles/rings
+   must NOT be derived from a single cell's rect (see sizeHoles() in
+   main.js), or it comes out oval on edge cells. */
 .cell.eT { margin-top: 5px; border-top-left-radius: 5px; border-top-right-radius: 5px; }
 .cell.eB { margin-bottom: 5px; border-bottom-left-radius: 5px; border-bottom-right-radius: 5px; }
 .cell.eL { margin-left: 5px; border-top-left-radius: 5px; border-bottom-left-radius: 5px; }
@@ -71,8 +74,8 @@ main { flex: 1; display: flex; align-items: center; justify-content: center; min
 
 .hole {
   /* Fallback only — JS (sizeHoles in main.js) sets explicit px width/height
-     right after layout, since %-width + aspect-ratio isn't reliably square
-     here (asymmetric .eT/.eB/.eL/.eR margins + flex aspect-ratio quirks). */
+     right after layout, using one board-wide diameter so every cell's hole
+     matches regardless of panel-edge margins. */
   width: 72%; aspect-ratio: 1; border-radius: 50%;
   background: var(--hole);
   box-shadow: inset 0 2px 3px rgba(0,0,0,.35);
@@ -93,10 +96,20 @@ main { flex: 1; display: flex; align-items: center; justify-content: center; min
   box-shadow: inset 0 2px 3px rgba(0,0,0,.25), 0 0 8px rgba(111,208,140,.55);
   cursor: pointer;
 }
-.cell.lastmove::after {
-  content: ""; position: absolute; inset: 12%;
-  border: 2px solid #ffd84d; border-radius: 50%; pointer-events: none;
+
+/* Previous-move markers: thin coloured ring around the most recent red
+   placement and the most recent black placement (one ring each, could be
+   the same cell as the overall last move or not). Sized/positioned in JS
+   (sizeHoles) from one board-wide diameter, same source of truth as
+   .hole — NOT derived from this cell's own (non-square) box, and NOT a
+   %-based inset, which is what produced the oval artifact before. */
+.ring {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  border-radius: 50%; pointer-events: none;
+  border: 2px solid transparent; box-sizing: border-box;
 }
+.ring.show-red { border-color: var(--red-hi); }
+.ring.show-black { border-color: #9a9a9a; }
 
 /* ---- footer ---- */
 footer { display: flex; gap: 8px; padding: 12px 4px calc(12px + env(safe-area-inset-bottom)); }
@@ -195,15 +208,24 @@ button.big { padding: 17px; font-size: 17px; }
 #levelSel option, #firstSel option {
   background: var(--bg); color: var(--text);
 }
-.boardpick { display: flex; align-items: center; gap: 8px; }
-#boardLabel {
-  min-width: 74px; text-align: center; color: var(--text); font-size: 13px;
-  font-variant-numeric: tabular-nums;
+.boardpick { display: flex; align-items: center; gap: 6px; }
+#boardNum {
+  width: 56px; text-align: center; color: var(--text); font-size: 14px;
+  font-variant-numeric: tabular-nums; background: rgba(255,255,255,.12);
+  border: 0; border-radius: 8px; padding: 7px 4px; font-family: inherit;
+  -moz-appearance: textfield;
+}
+#boardNum::-webkit-outer-spin-button, #boardNum::-webkit-inner-spin-button {
+  -webkit-appearance: none; margin: 0;
 }
 button.tiny {
   flex: none; width: 30px; height: 30px; padding: 0; border-radius: 8px;
   background: rgba(255,255,255,.12); color: var(--text); font-size: 17px; line-height: 1;
 }
+.randombtn {
+  padding: 9px; font-size: 13px; font-weight: 600;
+}
+.randombtn.active { background: #ffd84d; color: #2a2000; }
 #preview {
   width: 108px; height: 108px; align-self: center; margin-top: 2px;
   display: grid; gap: 0; padding: 3px;
