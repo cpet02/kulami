@@ -306,10 +306,6 @@ function buildBoard() {
         hole.className = 'hole';
         el.appendChild(hole);
 
-        const ring = document.createElement('div');
-        ring.className = 'ring';
-        el.appendChild(ring);
-
         el.addEventListener('click', () => onTap(r, c));
       }
       b.appendChild(el);
@@ -332,14 +328,11 @@ function sizeHoles() {
   const cellW = rect.width / state.cols;
   const cellH = rect.height / state.rows;
   const d = Math.round(Math.min(cellW, cellH) * 0.72);
-  const ringD = d + 8;
 
   for (const el of board.children) {
     if (el.classList.contains('void')) continue;
     const hole = el.children[0];
-    const ring = el.children[1];
     if (hole) { hole.style.width = d + 'px'; hole.style.height = d + 'px'; }
-    if (ring) { ring.style.width = ringD + 'px'; ring.style.height = ringD + 'px'; }
   }
 }
 
@@ -366,12 +359,11 @@ function refresh() {
     if (!cell) continue;
 
     const hole = el.children[0];
-    const ring = el.children[1];
     hole.innerHTML = '';
 
-    ring.classList.remove('show-red', 'show-black');
-    if (prevRed && prevRed.r === r && prevRed.c === c) ring.classList.add('show-red');
-    if (prevBlack && prevBlack.r === r && prevBlack.c === c) ring.classList.add('show-black');
+    el.classList.remove('prev-red', 'prev-black');
+    if (prevRed && prevRed.r === r && prevRed.c === c) el.classList.add('prev-red');
+    if (prevBlack && prevBlack.r === r && prevBlack.c === c) el.classList.add('prev-black');
 
     if (cell.marble) {
       hole.appendChild(marbleEl(cell.marble, false));

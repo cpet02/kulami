@@ -97,19 +97,13 @@ main { flex: 1; display: flex; align-items: center; justify-content: center; min
   cursor: pointer;
 }
 
-/* Previous-move markers: thin coloured ring around the most recent red
-   placement and the most recent black placement (one ring each, could be
-   the same cell as the overall last move or not). Sized/positioned in JS
-   (sizeHoles) from one board-wide diameter, same source of truth as
-   .hole — NOT derived from this cell's own (non-square) box, and NOT a
-   %-based inset, which is what produced the oval artifact before. */
-.ring {
-  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  border-radius: 50%; pointer-events: none;
-  border: 2px solid transparent; box-sizing: border-box;
-}
-.ring.show-red { border-color: var(--red-hi); }
-.ring.show-black { border-color: #9a9a9a; }
+/* Previous-move markers: thin coloured outline on the tile itself (not the
+   marble) for the most recent red placement and the most recent black
+   placement. Uses `outline`, not a border/box-shadow ring, so it follows
+   the cell's actual box — including the rounded corners from .eT/.eB/.eL/.eR
+   — without needing separate JS sizing math like the hole/marble do. */
+.cell.prev-red { outline: 2px solid var(--red-hi); outline-offset: -2px; }
+.cell.prev-black { outline: 2px solid #9a9a9a; outline-offset: -2px; }
 
 /* ---- footer ---- */
 footer { display: flex; gap: 8px; padding: 12px 4px calc(12px + env(safe-area-inset-bottom)); }
