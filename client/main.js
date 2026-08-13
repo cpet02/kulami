@@ -607,11 +607,13 @@ function panelTally(owners) {
 
 function showResult() {
   const s = G.score(state, level);
-  const row = (l, a, b) => `<div class="row"><span>${l}</span><span>${a} — ${b}</span></div>`;
-  let html = row('Panels', s.panels.red, s.panels.black);
-  if (s.areas) html += row('Largest area', s.areas.red, s.areas.black);
-  if (s.chains) html += row('Chains', s.chains.sums.red, s.chains.sums.black);
-  html += `<div class="row tot"><span>Total</span><span>${s.total.red} — ${s.total.black}</span></div>`;
+  // Single final line — the mini board above already shows HOW the score was
+  // built, so the per-category breakdown (panels / area / chains) was just
+  // repeating it in numbers.
+  let html = `<div class="finalscore">` +
+    `<span class="fs-red">Red ${s.total.red}</span>` +
+    `<span class="fs-dash">—</span>` +
+    `<span class="fs-black">${s.total.black} Black</span></div>`;
 
   let verdict;
   if (s.winner === 'tie') verdict = "It's a tie";
@@ -621,9 +623,9 @@ function showResult() {
 
   const t = panelTally(s.owners);
   html = `<div class="boxlegend">
-      <span><i class="swatch r"></i>Red ${t.red}</span>
-      <span><i class="swatch b"></i>Black ${t.black}</span>
-      <span><i class="swatch n"></i>Unclaimed ${t.none}</span>
+      <span><i class="swatch r"></i>${t.red}</span>
+      <span><i class="swatch b"></i>${t.black}</span>
+      <span><i class="swatch n"></i>${t.none}</span>
     </div>` + html;
 
   $('ovBody').innerHTML = html;
