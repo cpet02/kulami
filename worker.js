@@ -1,4 +1,4 @@
-import { handle, disconnect } from './rooms.js';
+import { handle, leaveRoom } from './rooms.js';
 
 export class Lobby {
   constructor(state) {
@@ -51,7 +51,7 @@ export class Lobby {
     this.rebuildSockets();
     const playerId = ws.deserializeAttachment();
     this.sockets.delete(playerId);
-    for (const { to, msg } of disconnect(playerId)) this.sendTo(to, msg);
+    for (const { to, msg } of leaveRoom(playerId)) this.sendTo(to, msg);
   }
 
   async webSocketError(ws) {

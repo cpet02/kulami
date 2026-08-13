@@ -13,17 +13,6 @@ function getClientId() {
 }
 const clientId = getClientId();
 
-function rememberActiveRoom(code) {
-  localStorage.setItem('kulami_room', JSON.stringify({ code }));
-}
-function forgetActiveRoom() {
-  localStorage.removeItem('kulami_room');
-}
-function getActiveRoom() {
-  try { return JSON.parse(localStorage.getItem('kulami_room')); }
-  catch { return null; }
-}
-
 let ws = null;
 let mode = null;          // 'solo' | 'net'
 let state = null;
@@ -34,7 +23,6 @@ let tentative = null;
 let legalSet = new Set();
 let layouts = null;       // only needed for solo play
 let roomCode = null;
-let oppConnected = true;
 
 const key = (r, c) => `${r},${c}`;
 const myTurn = () => state && !state.over && (mode === 'solo' || state.turn === myColour);
@@ -50,64 +38,46 @@ let heartbeatTimer = null;
 
 function connect(onOpen) {
   ws = new WebSocket(`wss://${WORKER_HOST}/ws`);
-  console.log('WS OPENING');
   ws.onopen = () => {
-    console.log('WS OPEN');
     onOpen();
     clearInterval(heartbeatTimer);
     heartbeatTimer = setInterval(() => send({ type: 'ping' }), 20000);
   };
   ws.onmessage = e => onMessage(JSON.parse(e.data));
-  ws.onclose = (ev) => {
-    console.log('WS CLOSED', 'code:', ev.code, 'reason:', ev.reason, 'wasClean:', ev.wasClean);
+  ws.onclose = () => {
     clearInterval(heartbeatTimer);
     if (mode === 'net') toast('Disconnected');
   };
-  ws.onerror = (ev) => { console.log('WS ERROR', ev); showErr('Connection failed'); };
+  ws.onerror = () => showErr('Connection failed');
 }
 
 function send(msg) {
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    console.log('OUT', msg.type, msg);
-    ws.send(JSON.stringify({ ...msg, cid: clientId }));
-  } else {
-    console.log('SEND SKIPPED (socket not open)', msg.type, ws && ws.readyState);
-  }
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ...msg, cid: clientId }));
 }
 
 function onMessage(msg) {
-  console.log('IN', msg.type, msg);
   switch (msg.type) {
     case 'created':
       roomCode = msg.code;
-      rememberActiveRoom(roomCode);
       $('codeDisplay').textContent = msg.code;
       show('waiting');
       break;
 
     case 'state': {
       const fresh = state === null;
-      const wasConnected = oppConnected;
       state = msg.state;
       seq = msg.seq;
       level = msg.level;
       myColour = msg.yourColour;
-      oppConnected = msg.opponentConnected;
       tentative = null;
       if (fresh || $('app').classList.contains('hidden')) startGameUI();
       else refresh();
-      if (!fresh && !wasConnected && oppConnected) toast('Opponent reconnected');
       break;
     }
 
-    case 'opponentDisconnected':
-      oppConnected = false;
-      toast('Opponent disconnected — waiting for them to reconnect');
-      break;
-
     case 'opponentLeft':
-      forgetActiveRoom();
-      showOpponentLeftBanner();
+      toast('Opponent left');
+      setTimeout(backToMenu, 1400);
       break;
 
     case 'error':
@@ -203,13 +173,12 @@ $('hostBtn').onclick = () => {
 };
 $('joinBtn').onclick = () => { show('joining'); $('codeInput').focus(); };
 $('joinBack').onclick = () => { show('lobbyMain'); };
-$('waitBack').onclick = () => { if (mode === 'net') { send({ type: 'leave' }); forgetActiveRoom(); } if (ws) ws.close(); mode = null; show('lobbyMain'); };
+$('waitBack').onclick = () => { if (mode === 'net') send({ type: 'leave' }); if (ws) ws.close(); mode = null; show('lobbyMain'); };
 $('joinGo').onclick = () => {
   const code = $('codeInput').value.trim().toUpperCase();
   if (code.length !== 4) return showErr('Codes are 4 letters');
   mode = 'net';
   roomCode = code;
-  rememberActiveRoom(code);
   connect(() => send({ type: 'join', code }));
 };
 $('codeInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('joinGo').click(); });
@@ -235,10 +204,8 @@ function newSoloGame() {
 }
 
 function backToMenu() {
-  console.log('backToMenu() called, mode=', mode);
-  clearOpponentLeftBanner();
-  if (mode === 'net') { send({ type: 'leave' }); forgetActiveRoom(); }
-  if (ws) { console.log('closing ws'); ws.close(); ws = null; }
+  if (mode === 'net') send({ type: 'leave' });
+  if (ws) { ws.close(); ws = null; }
   mode = null; state = null; tentative = null;
   $('overlay').classList.add('hidden');
   $('app').classList.add('hidden');
@@ -252,15 +219,6 @@ $('ovAgain').onclick = () => {
   if (mode === 'solo') newSoloGame();
   else send({ type: 'rematch' });
 };
-
-// On load, if we have a remembered room, try to resume it silently.
-(function tryAutoRejoin() {
-  const active = getActiveRoom();
-  if (!active) return;
-  mode = 'net';
-  roomCode = active.code;
-  connect(() => send({ type: 'rejoin', code: active.code }));
-})();
 
 /* ================= board ================= */
 
@@ -386,56 +344,6 @@ $('confirmBtn').onclick = () => {
 $('cancelBtn').onclick = () => { tentative = null; refresh(); };
 
 /* ================= misc ================= */
-
-let oppLeftTimer = null;
-let oppLeftEl = null;
-
-function showOpponentLeftBanner() {
-  clearOpponentLeftBanner(); // in case one is already showing somehow
-
-  let secondsLeft = 60;
-
-  oppLeftEl = document.createElement('div');
-  oppLeftEl.style.cssText = `
-    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
-    background: #222; color: #fff; padding: 12px 16px; border-radius: 10px;
-    display: flex; align-items: center; gap: 12px; z-index: 9999;
-    font: 14px system-ui, sans-serif; box-shadow: 0 4px 16px rgba(0,0,0,.4);
-  `;
-
-  const label = document.createElement('span');
-  const btn = document.createElement('button');
-  btn.textContent = 'Leave now';
-  btn.style.cssText = `
-    background: #ffd75e; color: #222; border: none; border-radius: 6px;
-    padding: 6px 12px; font: inherit; font-weight: 600; cursor: pointer;
-  `;
-  btn.onclick = () => { clearOpponentLeftBanner(); backToMenu(); };
-
-  oppLeftEl.appendChild(label);
-  oppLeftEl.appendChild(btn);
-  document.body.appendChild(oppLeftEl);
-
-  const render = () => {
-    label.textContent = `Opponent left — game ends in ${secondsLeft}s`;
-  };
-  render();
-
-  oppLeftTimer = setInterval(() => {
-    secondsLeft--;
-    if (secondsLeft <= 0) {
-      clearOpponentLeftBanner();
-      backToMenu();
-      return;
-    }
-    render();
-  }, 1000);
-}
-
-function clearOpponentLeftBanner() {
-  if (oppLeftTimer) { clearInterval(oppLeftTimer); oppLeftTimer = null; }
-  if (oppLeftEl) { oppLeftEl.remove(); oppLeftEl = null; }
-}
 
 let toastTimer;
 function toast(msg) {
