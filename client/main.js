@@ -263,10 +263,18 @@ $('boardTypeSel').onchange = async () => {
   if (boardType === 'custom') {
     $('boardNavRow').classList.add('hidden');
     $('randomBtn').classList.add('hidden');
-    $('buildCustomBtn').classList.remove('hidden');
-    $('customBoardStatus').classList.toggle('hidden', !customBoard);
-    if (customBoard) $('customBoardStatus').textContent =
-      `Custom board ready (${customBoard.rows}×${customBoard.cols})`;
+    $('buildCustomBtn').classList.add('hidden'); // opened automatically below, not via a second click
+    if (customBoard) {
+      $('customBoardStatus').classList.remove('hidden');
+      $('customBoardStatus').textContent =
+        `Custom board ready (${customBoard.rows}×${customBoard.cols}) — tap to rebuild`;
+      $('buildCustomBtn').classList.remove('hidden');
+      $('buildCustomBtn').textContent = 'Rebuild custom board';
+    } else {
+      $('customBoardStatus').classList.add('hidden');
+      const { BoardBuilder } = await import('./boardBuilder.js');
+      startBoardBuilder(BoardBuilder);
+    }
   } else {
     $('boardNavRow').classList.remove('hidden');
     $('randomBtn').classList.remove('hidden');
@@ -437,6 +445,18 @@ function updateBuilderUI() {
 $('cancelBuilderBtn').onclick = () => {
   builder = null;
   $('boardBuilderModal').classList.add('hidden');
+  // Cancelling with nothing built yet would otherwise strand the dropdown
+  // on "Custom" with no board and no way to see the builder again except
+  // toggling away and back — so fall back to rectangular instead.
+  if (!customBoard) {
+    boardType = 'rectangular';
+    $('boardTypeSel').value = 'rectangular';
+    $('boardNavRow').classList.remove('hidden');
+    $('randomBtn').classList.remove('hidden');
+    $('buildCustomBtn').classList.add('hidden');
+    $('customBoardStatus').classList.add('hidden');
+    renderPreview();
+  }
 };
 
 $('randomBoardBtn').onclick = () => {
@@ -620,6 +640,12 @@ $('ovAgain').onclick = () => {
 /* ================= board ================= */
 
 function startGameUI() {
+  // Belt-and-braces: a game can start (rematch, opponent action, etc.)
+  // while the builder happens to still be open — never leave it stacked
+  // on top of a live board.
+  $('boardBuilderModal').classList.add('hidden');
+  builder = null;
+
   $('lobby').classList.add('hidden');
   $('app').classList.remove('hidden');
   $('overlay').classList.add('hidden');

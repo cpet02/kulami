@@ -24,6 +24,10 @@ html, body {
   height: 100%; display: flex; flex-direction: column;
   position: relative;   /* positioning context for #rulesBtnGame */
   padding: env(safe-area-inset-top) 12px env(safe-area-inset-bottom);
+  overflow-y: auto; /* belt-and-braces: if content ever exceeds the
+                        viewport (long labels, small screens, extra rows
+                        like #advancedToggles), scroll rather than clip
+                        the footer buttons out of reach */
 }
 
 /* ---- header ---- */
@@ -386,12 +390,16 @@ button.tiny {
 #advancedToggles {
   display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;
   padding: 4px 10px 2px; font-size: 12px; color: var(--muted);
+  flex: none; /* never let this eat into the space main/footer need —
+                 without this, wrapping onto 2 lines on narrow screens
+                 pushes the footer (Confirm/Cancel/Quit) off-screen with
+                 no way to scroll back to it */
 }
 #advancedToggles.hidden { display: none; }
 .toggleChip {
   display: flex; align-items: center; gap: 6px;
-  background: rgba(255,255,255,.08); padding: 5px 10px; border-radius: 20px;
-  cursor: pointer; user-select: none;
+  background: rgba(255,255,255,.08); padding: 4px 9px; border-radius: 20px;
+  cursor: pointer; user-select: none; font-size: 11px; white-space: nowrap;
 }
 .toggleChip.hidden { display: none; }
 .toggleChip input { accent-color: #ffd84d; }
