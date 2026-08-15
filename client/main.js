@@ -175,23 +175,48 @@ function edgeClasses(cells, rows, cols, r, c) {
 
 /* ================= lobby ================= */
 
-let boardChoice = -1;   // -1 = random, otherwise index into layouts (0-based)
+let boardChoice = -1;   // -1 = random, otherwise index into the active list (0-based)
+let boardType = 'rectangular'; // 'rectangular' | 'nonRectangular' | 'custom'
+let customBoard = null; // layout object once built
+
+let layoutsRect = null, layoutsNonRect = null;
 
 async function ensureLayouts() {
-  if (!layouts) layouts = await fetch('layouts.json').then(r => r.json());
-  return layouts;
+  if (!layoutsRect) layoutsRect = await fetch('layouts.json').then(r => r.json());
+  if (!layoutsNonRect) layoutsNonRect = await fetch('nonrect_layouts.json').then(r => r.json());
+  layouts = layoutsRect; // kept for anything that still reads the module-level `layouts`
+  return { rect: layoutsRect, nonRect: layoutsNonRect };
+}
+
+function activeList() {
+  return boardType === 'nonRectangular' ? layoutsNonRect : layoutsRect;
 }
 
 async function renderPreview() {
   const pv = $('preview');
+  if (boardType === 'custom') {
+    if (!customBoard) {
+      pv.className = 'rand';
+      pv.style.gridTemplateColumns = '';
+      pv.textContent = 'no board built yet';
+      return;
+    }
+    return renderPreviewLayout(customBoard);
+  }
   if (boardChoice < 0) {
     pv.className = 'rand';
     pv.style.gridTemplateColumns = '';
     pv.textContent = 'random';
     return;
   }
-  const ls = await ensureLayouts();
-  const layout = ls[boardChoice];
+  await ensureLayouts();
+  const layout = activeList()[boardChoice];
+  if (!layout) return;
+  renderPreviewLayout(layout);
+}
+
+function renderPreviewLayout(layout) {
+  const pv = $('preview');
   const st = G.createState(layout, G.RED);   // cheap: only used for panel ids
   pv.className = '';
   pv.textContent = '';
@@ -210,8 +235,10 @@ async function renderPreview() {
 // separate button so it isn't buried at one end of a long range. ----
 
 function setBoardNum(n, { fromRandom = false } = {}) {
-  n = Math.max(1, Math.min(250, Math.round(n) || 1));
+  const max = activeList() ? activeList().length : 250;
+  n = Math.max(1, Math.min(max, Math.round(n) || 1));
   boardChoice = n - 1;
+  $('boardNum').max = max;
   $('boardNum').value = n;
   $('randomBtn').classList.remove('active');
   renderPreview();
@@ -228,6 +255,29 @@ $('boardNum').addEventListener('input', () => { $('randomBtn').classList.remove(
 $('boardDown').onclick = () => setBoardNum((boardChoice < 0 ? 1 : boardChoice + 1) - 1);
 $('boardUp').onclick = () => setBoardNum((boardChoice < 0 ? 1 : boardChoice + 1) + 1);
 $('randomBtn').onclick = setRandom;
+
+$('boardTypeSel').onchange = async () => {
+  boardType = $('boardTypeSel').value;
+  boardChoice = -1;
+  $('randomBtn').classList.add('active');
+  if (boardType === 'custom') {
+    $('boardNavRow').classList.add('hidden');
+    $('randomBtn').classList.add('hidden');
+    $('buildCustomBtn').classList.remove('hidden');
+    $('customBoardStatus').classList.toggle('hidden', !customBoard);
+    if (customBoard) $('customBoardStatus').textContent =
+      `Custom board ready (${customBoard.rows}×${customBoard.cols})`;
+  } else {
+    $('boardNavRow').classList.remove('hidden');
+    $('randomBtn').classList.remove('hidden');
+    $('buildCustomBtn').classList.add('hidden');
+    $('customBoardStatus').classList.add('hidden');
+    await ensureLayouts();
+    $('boardNum').max = activeList().length;
+  }
+  renderPreview();
+};
+
 renderPreview();
 
 // ---- marble count: slider plus an explicit "back to default" button, so
@@ -254,13 +304,183 @@ $('diffRange').addEventListener('input', () => {
   $('diffVal').textContent = botDifficulty;
 });
 
+/* ================= board builder ================= */
+
+let builder = null;
+let selectedPieceIdx = null;
+let selectedOrientFlipped = false;
+let hoverOrigin = null;
+
+$('buildCustomBtn').onclick = async () => {
+  const { BoardBuilder } = await import('./boardBuilder.js');
+  startBoardBuilder(BoardBuilder);
+};
+
+function startBoardBuilder(BoardBuilder) {
+  builder = new BoardBuilder(8, 8);
+  selectedPieceIdx = null;
+  selectedOrientFlipped = false;
+  hoverOrigin = null;
+  $('boardBuilderModal').classList.remove('hidden');
+  renderBuilderCanvas();
+  updateBuilderUI();
+}
+
+function hoverPreviewCells() {
+  if (selectedPieceIdx === null || !hoverOrigin) return new Set();
+  const piece = builder.pieces[selectedPieceIdx];
+  const [h, w] = selectedOrientFlipped ? [piece.w, piece.h] : [piece.h, piece.w];
+  const { r, c } = hoverOrigin;
+  if (!builder.canPlace(r, c, h, w)) return new Set();
+  const out = new Set();
+  for (let i = r; i < r + h; i++)
+    for (let j = c; j < c + w; j++) out.add(`${i},${j}`);
+  return out;
+}
+
+function renderBuilderCanvas() {
+  const canvas = $('builderCanvas');
+  canvas.innerHTML = '';
+  canvas.style.gridTemplateColumns = `repeat(${builder.cols}, 1fr)`;
+  canvas.style.gridTemplateRows = `repeat(${builder.rows}, 1fr)`;
+
+  for (let r = 0; r < builder.rows; r++) {
+    for (let c = 0; c < builder.cols; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'builderCell';
+      const panelId = builder.grid[r * builder.cols + c];
+      cell.classList.add(panelId !== -1 ? 'occupied' : 'empty');
+      cell.dataset.r = r; cell.dataset.c = c;
+
+      cell.addEventListener('click', () => {
+        if (builder.grid[r * builder.cols + c] !== -1) {
+          builder.removePanelAt(r, c);
+          renderBuilderCanvas();
+          updateBuilderUI();
+          return;
+        }
+        if (selectedPieceIdx === null) return;
+        const piece = builder.pieces[selectedPieceIdx];
+        if (piece.placed >= piece.count) return;
+        const [h, w] = selectedOrientFlipped ? [piece.w, piece.h] : [piece.h, piece.w];
+        if (builder.place(r, c, h, w, selectedPieceIdx)) {
+          renderBuilderCanvas();
+          updateBuilderUI();
+        }
+      });
+      cell.addEventListener('mouseenter', () => {
+        if (selectedPieceIdx === null || panelId !== -1) return;
+        hoverOrigin = { r, c };
+        for (const el of canvas.children) el.classList.remove('previewOk');
+        for (const key of hoverPreviewCells()) {
+          const [rr, cc] = key.split(',');
+          const el = canvas.querySelector(`[data-r="${rr}"][data-c="${cc}"]`);
+          if (el) el.classList.add('previewOk');
+        }
+      });
+
+      canvas.appendChild(cell);
+    }
+  }
+}
+
+function renderPieceTray() {
+  const tray = $('pieceTray');
+  tray.innerHTML = '';
+  builder.pieces.forEach((p, i) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pieceBtn' + (selectedPieceIdx === i ? ' selected' : '');
+    btn.disabled = p.placed >= p.count;
+    btn.textContent = `${p.w}×${p.h}  (${p.placed}/${p.count})`;
+    btn.onclick = () => {
+      selectedPieceIdx = selectedPieceIdx === i ? null : i;
+      selectedOrientFlipped = false;
+      hoverOrigin = null;
+      renderPieceTray();
+      renderBuilderCanvas();
+    };
+    tray.appendChild(btn);
+  });
+
+  const rotateBtn = document.createElement('button');
+  rotateBtn.type = 'button';
+  rotateBtn.className = 'ghost tiny rotateBtn';
+  rotateBtn.textContent = '⟳';
+  rotateBtn.title = 'Rotate';
+  rotateBtn.disabled = selectedPieceIdx === null;
+  rotateBtn.onclick = () => {
+    selectedOrientFlipped = !selectedOrientFlipped;
+    hoverOrigin = null;
+    renderBuilderCanvas();
+  };
+  tray.appendChild(rotateBtn);
+}
+
+function updateBuilderUI() {
+  const stats = builder.getStats();
+  const isValid = builder.isValid();
+  renderPieceTray();
+
+  const status = $('builderStatus');
+  if (isValid) {
+    status.className = 'builderStatus valid';
+    status.textContent = '✓ Board complete — all 17 panels, 64 cells.';
+    $('playWithBoardBtn').disabled = false;
+  } else {
+    status.className = 'builderStatus invalid';
+    status.textContent = `Panels: ${stats.panels}/17  •  Cells: ${stats.cells}/64  •  ${stats.remaining} remaining`;
+    $('playWithBoardBtn').disabled = true;
+  }
+}
+
+$('cancelBuilderBtn').onclick = () => {
+  builder = null;
+  $('boardBuilderModal').classList.add('hidden');
+};
+
+$('randomBoardBtn').onclick = () => {
+  builder.clear();
+  builder.randomFill();
+  selectedPieceIdx = null;
+  hoverOrigin = null;
+  renderBuilderCanvas();
+  updateBuilderUI();
+};
+
+$('clearBoardBtn').onclick = () => {
+  builder.clear();
+  selectedPieceIdx = null;
+  hoverOrigin = null;
+  renderBuilderCanvas();
+  updateBuilderUI();
+};
+
+$('playWithBoardBtn').onclick = () => {
+  if (!builder.isValid()) return;
+  customBoard = builder.toLayout();
+  boardType = 'custom';
+  builder = null;
+  $('boardBuilderModal').classList.add('hidden');
+  $('boardTypeSel').value = 'custom';
+  $('boardNavRow').classList.add('hidden');
+  $('randomBtn').classList.add('hidden');
+  $('buildCustomBtn').classList.remove('hidden');
+  $('customBoardStatus').classList.remove('hidden');
+  $('customBoardStatus').textContent = `Custom board ready (${customBoard.rows}×${customBoard.cols})`;
+  renderPreview();
+};
+
 function gameOptions() {
-  return {
+  const opts = {
     level: +$('levelSel').value,
-    boardIndex: boardChoice,          // -1 = server picks at random
+    boardType,
+    boardIndex: boardType === 'custom' ? -1 : boardChoice, // -1 = server/local picks at random
     firstColour: $('firstSel').value, // 'random' | 'red' | 'black'
     marbles: marbleCount,             // host's choice governs in net play
   };
+  if (boardType === 'custom' && customBoard) opts.customBoard = customBoard;
+  return opts;
 }
 
 function show(which) {
@@ -312,9 +532,15 @@ $('botBtn').onclick = async () => {
 function newSoloGame() {
   const o = gameOptions();
   level = o.level;
-  const layout = o.boardIndex >= 0
-    ? layouts[o.boardIndex]
-    : layouts[Math.floor(Math.random() * layouts.length)];
+  let layout;
+  if (o.boardType === 'custom' && o.customBoard) {
+    layout = o.customBoard;
+  } else {
+    const list = o.boardType === 'nonRectangular' ? layoutsNonRect : layoutsRect;
+    layout = o.boardIndex >= 0
+      ? list[o.boardIndex]
+      : list[Math.floor(Math.random() * list.length)];
+  }
   const first = o.firstColour === 'random'
     ? (Math.random() < 0.5 ? G.RED : G.BLACK)
     : o.firstColour;
@@ -398,6 +624,11 @@ function startGameUI() {
   $('app').classList.remove('hidden');
   $('overlay').classList.add('hidden');
   $('showResultsBtn').classList.add('hidden');
+
+  const toggles = $('advancedToggles');
+  toggles.classList.toggle('hidden', level < 1);
+  $('toggleChainsRow').classList.toggle('hidden', level < 2);
+
   buildBoard();
   // A fresh board / rejoin / rematch repaints many cells at once; animating
   // all of them is exactly the noise we're avoiding.
@@ -480,6 +711,9 @@ window.addEventListener('resize', () => {
 });
 window.addEventListener('orientationchange', () => setTimeout(sizeHoles, 150));
 
+$('toggleArea').onchange = () => refresh();
+$('toggleChains').onchange = () => refresh();
+
 function refresh() {
   legalSet = new Set(G.legalMoves(state).map(m => key(m.r, m.c)));
   const mine = myTurn();
@@ -491,17 +725,39 @@ function refresh() {
   const blockedByPanel = new Map(); // panelId -> colour
   for (const h of state.history.slice(-2)) blockedByPanel.set(h.panelId, h.colour);
 
+  // Advanced-rule highlight sets, per colour, only computed when the toggle
+  // is on and the current level actually scores that category — otherwise
+  // this is dead work on every move.
+  let areaRed = new Set(), areaBlack = new Set();
+  let chainRed = new Set(), chainBlack = new Set();
+  if (level >= 1 && $('toggleArea').checked) {
+    areaRed = G.largestAreaCells(state, G.RED);
+    areaBlack = G.largestAreaCells(state, G.BLACK);
+  }
+  if (level >= 2 && $('toggleChains').checked) {
+    for (const cells of G.chainCellsMap(state, G.RED).values())
+      for (const i of cells) chainRed.add(i);
+    for (const cells of G.chainCellsMap(state, G.BLACK).values())
+      for (const i of cells) chainBlack.add(i);
+  }
+
   for (const el of $('board').children) {
     const r = +el.dataset.r, c = +el.dataset.c;
     const cell = state.cells[r * state.cols + c];
     if (!cell) continue;
 
+    const cellIdx = r * state.cols + c;
     const hole = el.children[0];
 
     el.classList.remove('prev-red', 'prev-black');
     const blockedColour = cell && blockedByPanel.get(cell.panelId);
     if (blockedColour === G.RED) el.classList.add('prev-red');
     else if (blockedColour === G.BLACK) el.classList.add('prev-black');
+
+    el.classList.toggle('areaRed', areaRed.has(cellIdx));
+    el.classList.toggle('areaBlack', areaBlack.has(cellIdx));
+    el.classList.toggle('chainRed', chainRed.has(cellIdx));
+    el.classList.toggle('chainBlack', chainBlack.has(cellIdx));
 
     if (cell.marble) {
       syncMarble(hole, cell.marble, false);

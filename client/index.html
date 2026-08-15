@@ -58,7 +58,16 @@
         </select>
       </label>
 
-      <div class="optrow">
+      <label class="optrow">
+        <span>Board type</span>
+        <select id="boardTypeSel">
+          <option value="rectangular">Rectangular</option>
+          <option value="nonRectangular">Non-rectangular</option>
+          <option value="custom">Custom (build your own)</option>
+        </select>
+      </label>
+
+      <div class="optrow" id="boardNavRow">
         <span>Board</span>
         <div class="boardpick">
           <button type="button" id="boardDown" class="tiny">&minus;</button>
@@ -67,6 +76,9 @@
         </div>
       </div>
       <button type="button" id="randomBtn" class="ghost randombtn">Random board</button>
+
+      <button type="button" id="buildCustomBtn" class="ghost randombtn hidden">Build custom board</button>
+      <div id="customBoardStatus" class="muted hidden"></div>
 
       <div class="optrow">
         <span>Marbles each</span>
@@ -97,6 +109,24 @@
     </p>
   </div>
 
+  <!-- ===== board builder ===== -->
+  <div id="boardBuilderModal" class="hidden">
+    <div class="panelcard builderCard">
+      <h2>Build your board</h2>
+      <div id="builderStatus" class="builderStatus invalid">Panels: 0/17 &bull; Cells: 0/64 &bull; 64 remaining</div>
+      <div id="builderCanvas" class="builderCanvas"></div>
+      <div id="pieceTray" class="pieceTray"></div>
+      <div class="builderActions">
+        <button type="button" id="randomBoardBtn" class="ghost">Auto-fill</button>
+        <button type="button" id="clearBoardBtn" class="ghost">Clear</button>
+      </div>
+      <div class="builderActions">
+        <button type="button" id="playWithBoardBtn" class="primary" disabled>Use this board</button>
+        <button type="button" id="cancelBuilderBtn" class="ghost">Cancel</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ===== game ===== -->
   <div id="app" class="hidden">
     <button id="rulesBtnGame" type="button" aria-label="How to play">?</button>
@@ -116,6 +146,11 @@
         <span class="left" id="leftBlack">28</span>
       </div>
     </header>
+
+    <div id="advancedToggles" class="hidden">
+      <label class="toggleChip"><input type="checkbox" id="toggleArea" checked> Largest area</label>
+      <label class="toggleChip hidden" id="toggleChainsRow"><input type="checkbox" id="toggleChains" checked> Chains (5+)</label>
+    </div>
 
     <main>
       <div id="boardWrap"><div id="board"></div></div>

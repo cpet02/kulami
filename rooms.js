@@ -4,6 +4,35 @@
 
 import * as G from './game.js';
 import layouts from './layouts.json' with { type: 'json' };
+import nonRectLayouts from './nonrect_layouts.json' with { type: 'json' };
+
+function listFor(boardType) {
+  return boardType === 'nonRectangular' ? nonRectLayouts : layouts;
+}
+
+// Minimal shape check so a malformed/hostile customBoard payload can't
+// crash the room or corrupt game state.
+function validateCustomBoard(layout) {
+  if (!layout || typeof layout !== 'object') return null;
+  const { rows, cols, panels } = layout;
+  if (!Number.isInteger(rows) || !Number.isInteger(cols)) return null;
+  if (rows <= 0 || cols <= 0 || rows > 12 || cols > 12) return null;
+  if (!Array.isArray(panels) || panels.length === 0 || panels.length > 40) return null;
+  const seen = Array(rows * cols).fill(false);
+  for (const p of panels) {
+    const { r, c, h, w } = p;
+    if (![r, c, h, w].every(Number.isInteger)) return null;
+    if (h <= 0 || w <= 0) return null;
+    if (r < 0 || c < 0 || r + h > rows || c + w > cols) return null;
+    for (let i = r; i < r + h; i++)
+      for (let j = c; j < c + w; j++) {
+        const cellIdx = i * cols + j;
+        if (seen[cellIdx]) return null; // overlap
+        seen[cellIdx] = true;
+      }
+  }
+  return { rows, cols, panels: panels.map((p, i) => ({ ...p, id: i, area: p.h * p.w })) };
+}
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I/O/0/1
 
@@ -95,6 +124,14 @@ function handle(playerId, msg) {
       return [{ to: playerId, msg: { type: 'pong' } }];
 
     case 'create': {
+      const boardType = normaliseBoardType(msg.boardType);
+      let customBoard = null;
+      if (boardType === 'custom') {
+        customBoard = validateCustomBoard(msg.customBoard);
+        if (!customBoard)
+          return [{ to: playerId, msg: { type: 'error', message: 'Invalid custom board' } }];
+      }
+
       const code = makeCode();
       const room = {
         code,
@@ -104,7 +141,9 @@ function handle(playerId, msg) {
         level: clampLevel(msg.level),
         // host's table settings, reused on every rematch
         opts: {
-          boardIndex: normaliseBoard(msg.boardIndex),
+          boardType,
+          boardIndex: normaliseBoard(msg.boardIndex, boardType),
+          customBoard,
           firstColour: normaliseFirst(msg.firstColour),
           marbles: normaliseMarbles(msg.marbles),
         },
@@ -187,8 +226,13 @@ function handle(playerId, msg) {
 // --- table settings ---------------------------------------------------
 
 const clampLevel = v => ([0, 1, 2].includes(+v) ? +v : 0);
-const normaliseBoard = v =>
-  Number.isInteger(+v) && +v >= 0 && +v < layouts.length ? +v : -1; // -1 = random
+const normaliseBoardType = v =>
+  ['rectangular', 'nonRectangular', 'custom'].includes(v) ? v : 'rectangular';
+const normaliseBoard = (v, boardType) => {
+  if (boardType === 'custom') return -1;
+  const list = listFor(boardType);
+  return Number.isInteger(+v) && +v >= 0 && +v < list.length ? +v : -1; // -1 = random
+};
 const normaliseFirst = v => (v === G.RED || v === G.BLACK ? v : 'random');
 // Per-player marble count. The HOST's choice governs the table, same as
 // board index and level — a joiner's local slider is ignored. Clamped to a
@@ -203,10 +247,16 @@ const normaliseMarbles = v =>
 // Colours are reassigned each deal so a fixed "Red starts" doesn't mean the
 // same person always moves first.
 function deal(room) {
-  const { boardIndex, firstColour, marbles } = room.opts;
-  const layout = boardIndex >= 0
-    ? layouts[boardIndex]
-    : layouts[Math.floor(Math.random() * layouts.length)];
+  const { boardType, boardIndex, customBoard, firstColour, marbles } = room.opts;
+  let layout;
+  if (boardType === 'custom' && customBoard) {
+    layout = customBoard;
+  } else {
+    const list = listFor(boardType);
+    layout = boardIndex >= 0
+      ? list[boardIndex]
+      : list[Math.floor(Math.random() * list.length)];
+  }
 
   const swap = Math.random() < 0.5 ? 0 : 1;
   room.players[swap].colour = G.RED;
