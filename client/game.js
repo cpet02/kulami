@@ -184,24 +184,10 @@ function score(s, level = 0) {
   return detail;
 }
 
-// Helper: cell indices belonging to a colour's largest connected area.
-function largestAreaCells(s, colour) {
-  return new Set(largestArea(s, colour).map(({ r, c }) => idx(s, r, c)));
-}
-
-// Helper: chain id -> Set of cell indices, for every qualifying (5+) chain.
-function chainCellsMap(s, colour) {
-  const found = chains(s, colour, 5);
-  const map = new Map();
-  for (let i = 0; i < found.length; i++)
-    map.set(i, new Set(found[i].map(({ r, c }) => idx(s, r, c))));
-  return map;
-}
-
 const KulamiRules = {
   RED, BLACK, MARBLES_PER_PLAYER,
   createState, legalMoves, isLegal, applyMove,
-  score, scorePanels, largestArea, largestAreaCells, chains, chainCellsMap,
+  score, scorePanels, largestArea, chains,
   lastMove, blockedPanels,
 };
 
@@ -213,6 +199,6 @@ if (typeof window !== 'undefined') globalThis.KulamiRules = KulamiRules;
 export {
   RED, BLACK, MARBLES_PER_PLAYER,
   createState, legalMoves, isLegal, applyMove,
-  score, scorePanels, largestArea, largestAreaCells, chains, chainCellsMap,
+  score, scorePanels, largestArea, chains,
   lastMove, blockedPanels,
 };
