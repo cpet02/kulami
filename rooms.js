@@ -4,6 +4,7 @@
 
 import * as G from './game.js';
 import layouts from './layouts.json' with { type: 'json' };
+import { isValidLayout } from './layout-validate.js';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I/O/0/1
 
@@ -107,6 +108,11 @@ function handle(playerId, msg) {
           boardIndex: normaliseBoard(msg.boardIndex),
           firstColour: normaliseFirst(msg.firstColour),
           marbles: normaliseMarbles(msg.marbles),
+          // A full custom layout {rows,cols,panels} the host built in the
+          // board editor. Re-validated server-side (never trust the wire) —
+          // if it fails validation we silently fall back to a random
+          // preloaded board rather than dealing a broken game.
+          customLayout: normaliseCustomLayout(msg.customLayout),
         },
       };
       rooms.set(code, room);
@@ -186,7 +192,7 @@ function handle(playerId, msg) {
 
 // --- table settings ---------------------------------------------------
 
-const clampLevel = v => ([0, 1, 2].includes(+v) ? +v : 0);
+const clampLevel = v => ([0, 1, 2, 3].includes(+v) ? +v : 0);
 const normaliseBoard = v =>
   Number.isInteger(+v) && +v >= 0 && +v < layouts.length ? +v : -1; // -1 = random
 const normaliseFirst = v => (v === G.RED || v === G.BLACK ? v : 'random');
@@ -199,18 +205,30 @@ const normaliseMarbles = v =>
   Number.isFinite(+v) ? Math.max(MIN_MARBLES, Math.min(MAX_MARBLES, Math.round(+v)))
                       : G.MARBLES_PER_PLAYER;
 
+// A custom board only ever travels the wire when the host explicitly built
+// one (boardIndex === -2, see main.js). validateLayout() re-checks the full
+// panel multiset / no-overlap / in-bounds rules — a tampered or buggy client
+// cannot deal a broken board into a shared room.
+function normaliseCustomLayout(v) {
+  if (!v || typeof v !== 'object') return null;
+  return isValidLayout(v) ? v : null;
+}
+
 // Deals a fresh board into an existing room, honouring the host's settings.
 // Colours are reassigned each deal so a fixed "Red starts" doesn't mean the
 // same person always moves first.
 function deal(room) {
-  const { boardIndex, firstColour, marbles } = room.opts;
-  const layout = boardIndex >= 0
-    ? layouts[boardIndex]
-    : layouts[Math.floor(Math.random() * layouts.length)];
+  const { boardIndex, firstColour, marbles, customLayout } = room.opts;
+  const layout = boardIndex === -2 && customLayout
+    ? customLayout
+    : boardIndex >= 0
+      ? layouts[boardIndex]
+      : layouts[Math.floor(Math.random() * layouts.length)];
 
-  const swap = Math.random() < 0.5 ? 0 : 1;
-  room.players[swap].colour = G.RED;
-  room.players[1 - swap].colour = G.BLACK;
+  // players[0] is always the host — set at 'create', pushed onto after
+  // them at 'join' (see handle() above) — so no swap needed here.
+  room.players[0].colour = G.RED;
+  room.players[1].colour = G.BLACK;
 
   const first = firstColour === 'random'
     ? (Math.random() < 0.5 ? G.RED : G.BLACK)

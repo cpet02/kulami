@@ -175,26 +175,65 @@ function edgeClasses(cells, rows, cols, r, c) {
 
 /* ================= lobby ================= */
 
-let boardChoice = -1;   // -1 = random, otherwise index into layouts (0-based)
+// boardType: 'rect' | 'nonrect' | 'custom'.
+// boardChoice: -1 = random (within the active preloaded set), otherwise a
+// 0-based index into that set's layouts array. Meaningless for 'custom'.
+let boardType = 'rect';
+let boardChoice = -1;
+let nonrectLayouts = null;
+let customLayout = null;   // {rows,cols,panels} built in the editor, or null
 
 async function ensureLayouts() {
   if (!layouts) layouts = await fetch('layouts.json').then(r => r.json());
   return layouts;
 }
+async function ensureNonrectLayouts() {
+  if (!nonrectLayouts) nonrectLayouts = await fetch('layouts-nonrect.json').then(r => r.json());
+  return nonrectLayouts;
+}
+function activeLayoutSet() {
+  return boardType === 'nonrect' ? nonrectLayouts : layouts;
+}
 
 async function renderPreview() {
   const pv = $('preview');
+
+  if (boardType === 'custom') {
+    if (!customLayout) {
+      pv.className = 'rand';
+      pv.style.gridTemplateColumns = '';
+      pv.style.width = pv.style.height = '';
+      pv.textContent = 'none yet';
+      return;
+    }
+    return paintPreviewLayout(customLayout);
+  }
+
   if (boardChoice < 0) {
     pv.className = 'rand';
     pv.style.gridTemplateColumns = '';
+    pv.style.width = pv.style.height = '';
     pv.textContent = 'random';
     return;
   }
-  const ls = await ensureLayouts();
-  const layout = ls[boardChoice];
+  const ls = boardType === 'nonrect' ? await ensureNonrectLayouts() : await ensureLayouts();
+  paintPreviewLayout(ls[boardChoice]);
+}
+
+function paintPreviewLayout(layout) {
+  const pv = $('preview');
   const st = G.createState(layout, G.RED);   // cheap: only used for panel ids
   pv.className = '';
   pv.textContent = '';
+  // Non-rectangular boards can have rows !== cols (the bounding box of an
+  // irregular shape isn't guaranteed square) — fit the container to that
+  // ratio within a fixed 108x108 box (like object-fit:contain) so cells
+  // stay square instead of getting stretched or clipped.
+  const MAX = 108;
+  const w = st.cols >= st.rows ? MAX : Math.round(MAX * st.cols / st.rows);
+  const h = st.rows >= st.cols ? MAX : Math.round(MAX * st.rows / st.cols);
+  pv.style.width = `${w}px`;
+  pv.style.height = `${h}px`;
   pv.style.gridTemplateColumns = `repeat(${st.cols}, 1fr)`;
   pv.style.gridTemplateRows = `repeat(${st.rows}, 1fr)`;
   for (let r = 0; r < st.rows; r++)
@@ -228,7 +267,60 @@ $('boardNum').addEventListener('input', () => { $('randomBtn').classList.remove(
 $('boardDown').onclick = () => setBoardNum((boardChoice < 0 ? 1 : boardChoice + 1) - 1);
 $('boardUp').onclick = () => setBoardNum((boardChoice < 0 ? 1 : boardChoice + 1) + 1);
 $('randomBtn').onclick = setRandom;
-renderPreview();
+
+// ---- board type toggle: rectangle (preloaded) / irregular (preloaded) /
+// custom (built in the editor). Only one is ever active — switching resets
+// boardChoice to random so a leftover index from one set doesn't silently
+// carry into another set's (different-length, different-shape) array. ----
+
+function setBoardType(type) {
+  boardType = type;
+  for (const btn of document.querySelectorAll('.typebtn'))
+    btn.classList.toggle('active', btn.dataset.boardtype === type);
+  $('boardNumRow').classList.toggle('hidden', type === 'custom');
+  $('randomBtn').classList.toggle('hidden', type === 'custom');
+  $('customRow').classList.toggle('hidden', type !== 'custom');
+  boardChoice = -1;
+  $('randomBtn').classList.add('active');
+  if (type === 'nonrect') ensureNonrectLayouts().then(renderPreview);
+  else if (type === 'rect') ensureLayouts().then(renderPreview);
+  else renderPreview();
+  updateCustomStatus();
+}
+
+function updateCustomStatus() {
+  $('customStatus').textContent = customLayout ? 'Custom board ready.' : 'No custom board built yet.';
+}
+
+document.querySelectorAll('.typebtn').forEach(btn => {
+  btn.onclick = () => setBoardType(btn.dataset.boardtype);
+});
+
+setBoardType('rect');
+
+/* ================= custom board editor ================= */
+
+$('editCustomBtn').onclick = () => {
+  $('lobby').classList.add('hidden');
+  $('editor').classList.remove('hidden');
+  globalThis.KulamiEditor.init({
+    onChange: ok => { $('edUse').disabled = !ok; },
+  });
+};
+$('edBack').onclick = () => {
+  $('editor').classList.add('hidden');
+  $('lobby').classList.remove('hidden');
+};
+$('edClear').onclick = () => globalThis.KulamiEditor.reset();
+$('edUse').onclick = () => {
+  const layout = globalThis.KulamiEditor.toLayout();
+  if (!layout || !globalThis.KulamiEditor.validate().ok) return;
+  customLayout = layout;
+  $('editor').classList.add('hidden');
+  $('lobby').classList.remove('hidden');
+  updateCustomStatus();
+  renderPreview();
+};
 
 // ---- marble count: slider plus an explicit "back to default" button, so
 // the standard 28-each game is always one tap away and it's obvious when
@@ -257,7 +349,11 @@ $('diffRange').addEventListener('input', () => {
 function gameOptions() {
   return {
     level: +$('levelSel').value,
-    boardIndex: boardChoice,          // -1 = server picks at random
+    // -2 = a full custom layout rides along in customLayout below;
+    // -1 = server/local picks at random from the active preloaded set.
+    boardIndex: boardType === 'custom' ? -2 : boardChoice,
+    boardType,                        // 'rect' | 'nonrect' | 'custom' — local-mode picks the right array
+    customLayout: boardType === 'custom' ? customLayout : null,
     firstColour: $('firstSel').value, // 'random' | 'red' | 'black'
     marbles: marbleCount,             // host's choice governs in net play
   };
@@ -270,7 +366,16 @@ function show(which) {
 }
 function showErr(m) { $('lobbyErr').textContent = m; }
 
+function boardReady() {
+  if (boardType === 'custom' && !customLayout) {
+    showErr('Build a custom board first, or switch board type');
+    return false;
+  }
+  return true;
+}
+
 $('hostBtn').onclick = () => {
+  if (!boardReady()) return;
   mode = 'net';
   intentionalClose = false;
   connect(() => send({ type: 'create', ...gameOptions() }));
@@ -293,16 +398,23 @@ $('joinGo').onclick = () => {
 };
 $('codeInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('joinGo').click(); });
 
+async function ensureActiveLayouts() {
+  if (boardType === 'nonrect') await ensureNonrectLayouts();
+  else if (boardType === 'rect') await ensureLayouts();
+}
+
 $('soloBtn').onclick = async () => {
+  if (!boardReady()) return;
   mode = 'solo';
-  await ensureLayouts();
+  await ensureActiveLayouts();
   newSoloGame();
 };
 
 $('botBtn').onclick = async () => {
+  if (!boardReady()) return;
   mode = 'bot';
   botDifficulty = +$('diffRange').value;
-  await ensureLayouts();
+  await ensureActiveLayouts();
   newSoloGame();
 };
 
@@ -312,9 +424,10 @@ $('botBtn').onclick = async () => {
 function newSoloGame() {
   const o = gameOptions();
   level = o.level;
-  const layout = o.boardIndex >= 0
-    ? layouts[o.boardIndex]
-    : layouts[Math.floor(Math.random() * layouts.length)];
+  const set = o.boardType === 'nonrect' ? nonrectLayouts : layouts;
+  const layout = o.boardType === 'custom'
+    ? o.customLayout
+    : o.boardIndex >= 0 ? set[o.boardIndex] : set[Math.floor(Math.random() * set.length)];
   const first = o.firstColour === 'random'
     ? (Math.random() < 0.5 ? G.RED : G.BLACK)
     : o.firstColour;
@@ -480,10 +593,99 @@ window.addEventListener('resize', () => {
 });
 window.addEventListener('orientationchange', () => setTimeout(sizeHoles, 150));
 
+// ---- advanced-rule highlighting (Level 1 area / Level 2 chains) ----
+// Toggleable per colour per kind, so players choose how much is on screen
+// at once, and can see red's and black's numbers separately since the
+// DIFFERENCE between them is what actually scores.
+const hlState = { 'area-red': false, 'area-black': false, 'chain-red': false, 'chain-black': false };
+
+document.querySelectorAll('.hltoggle').forEach(btn => {
+  btn.onclick = () => {
+    const k = btn.dataset.hl;
+    hlState[k] = !hlState[k];
+    btn.classList.toggle('on', hlState[k]);
+    paintHighlights();
+  };
+});
+
+// Perspective-aware highlight button labels: "Your area"/"Opponent's area"
+// when there's a fixed identity (bot/net play), or plain colour names in
+// solo pass-and-play where both seats are "you". Clarifies team membership
+// without needing to memorise which literal colour you're playing.
+function updateHlLabels() {
+  const perspective = (mode === 'bot' || mode === 'net') && myColour;
+  const nameFor = (colour, kind) => {
+    if (perspective) return colour === myColour ? `Your ${kind}` : `Opponent's ${kind}`;
+    return `${colour === G.RED ? 'Red' : 'Black'} ${kind}`;
+  };
+  const set = (hl, text) => {
+    const btn = document.querySelector(`.hltoggle[data-hl="${hl}"]`);
+    if (btn) btn.textContent = text;
+  };
+  set('area-red', nameFor(G.RED, 'area'));
+  set('area-black', nameFor(G.BLACK, 'area'));
+  set('chain-red', nameFor(G.RED, 'chains'));
+  set('chain-black', nameFor(G.BLACK, 'chains'));
+}
+
+function paintHighlights() {
+  const board = $('board');
+  for (const el of board.children) el.classList.remove(
+    'hl-area-red', 'hl-area-black', 'hl-chain-red', 'hl-chain-black');
+  if (!state) return;
+
+  const anyOn = Object.values(hlState).some(Boolean);
+  if (!anyOn) return;
+
+  const paint = (cells, cls) => {
+    for (const { r, c } of cells) {
+      const el = board.children[r * state.cols + c];
+      if (el) el.classList.add(cls);
+    }
+  };
+
+  if (hlState['area-red']) paint(G.largestArea(state, G.RED), 'hl-area-red');
+  if (hlState['area-black']) paint(G.largestArea(state, G.BLACK), 'hl-area-black');
+  if (hlState['chain-red']) for (const run of G.chains(state, G.RED)) paint(run, 'hl-chain-red');
+  if (hlState['chain-black']) for (const run of G.chains(state, G.BLACK)) paint(run, 'hl-chain-black');
+}
+
+// "You are Red / Opponent is Black" — redundant with the coloured dots,
+// but an explicit label removes any doubt in bot/net play. Also surfaces
+// CPU strength right on Black's box in bot mode (Black is always the CPU
+// there — see maybeBotMove), as a standing reminder of what you're playing
+// against without having to reopen the lobby.
+function updateIdentityTags() {
+  const perspective = (mode === 'bot' || mode === 'net') && myColour;
+  const tagFor = colour => {
+    if (!perspective) return '';
+    return colour === myColour ? 'You' : 'Opponent';
+  };
+  $('whoTagRed').textContent = tagFor(G.RED);
+  $('whoTagBlack').textContent = tagFor(G.BLACK);
+
+  const showCpu = mode === 'bot';
+  $('cpuBadgeBlack').classList.toggle('hidden', !showCpu);
+  if (showCpu) $('cpuBadgeBlack').textContent = `CPU Lv ${botDifficulty}`;
+  $('cpuBadgeRed').classList.add('hidden');
+}
+
 function refresh() {
   legalSet = new Set(G.legalMoves(state).map(m => key(m.r, m.c)));
   const mine = myTurn();
   $('board').classList.toggle('notmine', !mine);
+
+  // The toggle bar itself only makes sense once an advanced rule is in
+  // play. Levels aren't cumulative past that: area toggles apply to 1/2,
+  // chain toggles apply to 2/3 — mirrors the wantArea/wantChains split in
+  // game.js's score().
+  const hasArea = level === 1 || level === 2;
+  const hasChains = level === 2 || level === 3;
+  $('hlBar').classList.toggle('hidden', !hasArea && !hasChains);
+  for (const btn of document.querySelectorAll('.hltoggle[data-hl^="area-"]'))
+    btn.classList.toggle('hidden', !hasArea);
+  for (const btn of document.querySelectorAll('.hltoggle[data-hl^="chain-"]'))
+    btn.classList.toggle('hidden', !hasChains);
 
   // Blocked-panel markers: the last two moves' panels are exactly what's
   // off-limits next turn (mirrors blockedPanels() in game.js), coloured by
@@ -539,6 +741,9 @@ function refresh() {
   $('confirmBtn').disabled = !tentative;
   $('cancelBtn').disabled = !tentative;
 
+  paintHighlights();
+  updateHlLabels();
+  updateIdentityTags();
   if (state.over) showResult();
 }
 

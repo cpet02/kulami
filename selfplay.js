@@ -58,7 +58,7 @@ console.log(`turns: min ${min}, max ${max}, avg ${(totalTurns / GAMES).toFixed(1
 
 // scoring smoke test on one finished game
 const { s } = playRandomGame(layouts[0], 42);
-for (const lvl of [0, 1, 2]) {
+for (const lvl of [0, 1, 2, 3]) {
   const d = G.score(s, lvl);
   console.log(`level ${lvl}: red ${d.total.red}, black ${d.total.black} -> ${d.winner}`);
 }

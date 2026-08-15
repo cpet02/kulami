@@ -14,8 +14,9 @@
   <!-- ===== lobby ===== -->
   <div id="lobby">
     <h1>PANELS</h1>
+    <div class="sectionlabel">Play</div>
     <div id="lobbyMain">
-      <button id="hostBtn" class="primary big">Host a game</button>
+      <button id="hostBtn" class="primary big span2">Host a game</button>
       <button id="joinBtn" class="ghost big">Join a game</button>
       <button id="soloBtn" class="ghost big">Pass &amp; play</button>
       <button id="botBtn" class="ghost big">Play the computer</button>
@@ -39,6 +40,7 @@
 
     <div id="lobbyErr" class="err"></div>
 
+    <div class="sectionlabel">Table settings</div>
     <div id="options">
       <label class="optrow">
         <span>Rules</span>
@@ -46,6 +48,7 @@
           <option value="0">Basic</option>
           <option value="1">Level 1 — areas</option>
           <option value="2">Level 2 — areas + chains</option>
+          <option value="3">Level 3 — chains only</option>
         </select>
       </label>
 
@@ -59,6 +62,15 @@
       </label>
 
       <div class="optrow">
+        <span>Shape</span>
+        <div class="boardtype" id="boardTypeRow">
+          <button type="button" class="typebtn active" data-boardtype="rect">Rectangle</button>
+          <button type="button" class="typebtn" data-boardtype="nonrect">Irregular</button>
+          <button type="button" class="typebtn" data-boardtype="custom">Custom</button>
+        </div>
+      </div>
+
+      <div class="optrow" id="boardNumRow">
         <span>Board</span>
         <div class="boardpick">
           <button type="button" id="boardDown" class="tiny">&minus;</button>
@@ -67,6 +79,11 @@
         </div>
       </div>
       <button type="button" id="randomBtn" class="ghost randombtn">Random board</button>
+
+      <div id="customRow" class="hidden">
+        <button type="button" id="editCustomBtn" class="ghost randombtn">Build custom board&hellip;</button>
+        <div id="customStatus" class="muted" style="text-align:center;margin-top:4px;"></div>
+      </div>
 
       <div class="optrow">
         <span>Marbles each</span>
@@ -97,25 +114,64 @@
     </p>
   </div>
 
+  <!-- ===== custom board editor ===== -->
+  <div id="editor" class="hidden">
+    <header class="edhead">
+      <button id="edBack" type="button" class="ghost tinytxt">&larr; Back</button>
+      <div class="edtitle">Build your board</div>
+      <button id="edClear" type="button" class="ghost tinytxt">Clear</button>
+    </header>
+    <div class="edmuted" id="edStatus">Drag panels onto the grid. All 17 must be placed.</div>
+    <div id="edWrap">
+      <div id="edGrid"></div>
+    </div>
+    <div id="edTray"></div>
+    <div class="edcontrols">
+      <button id="edRotateHint" type="button" class="ghost tinytxt">Tap a placed panel to rotate</button>
+    </div>
+    <footer>
+      <button id="edUse" class="primary" disabled>Use this board</button>
+    </footer>
+  </div>
+
   <!-- ===== game ===== -->
   <div id="app" class="hidden">
     <button id="rulesBtnGame" type="button" aria-label="How to play">?</button>
     <header>
       <div class="score" id="scoreRed">
-        <span class="dot red"></span>
-        <span class="pts" id="ptsRed">0</span>
-        <span class="left" id="leftRed">28</span>
+        <div class="scoreRow">
+          <span class="dot red"></span>
+          <span class="pts" id="ptsRed">0</span>
+          <span class="left" id="leftRed">28</span>
+        </div>
+        <div class="scoreMeta">
+          <span class="whoTag" id="whoTagRed"></span>
+          <span class="cpuBadge hidden" id="cpuBadgeRed"></span>
+        </div>
       </div>
       <div class="turnbox">
         <div class="turnlabel" id="turnLabel">Red to play</div>
         <div class="sub" id="subLabel">Place anywhere</div>
       </div>
       <div class="score" id="scoreBlack">
-        <span class="dot black"></span>
-        <span class="pts" id="ptsBlack">0</span>
-        <span class="left" id="leftBlack">28</span>
+        <div class="scoreRow">
+          <span class="dot black"></span>
+          <span class="pts" id="ptsBlack">0</span>
+          <span class="left" id="leftBlack">28</span>
+        </div>
+        <div class="scoreMeta">
+          <span class="whoTag" id="whoTagBlack"></span>
+          <span class="cpuBadge hidden" id="cpuBadgeBlack"></span>
+        </div>
       </div>
     </header>
+
+    <div id="hlBar" class="hidden">
+      <button type="button" class="hltoggle" data-hl="area-red">Red area</button>
+      <button type="button" class="hltoggle" data-hl="area-black">Black area</button>
+      <button type="button" class="hltoggle hl-chain" data-hl="chain-red">Red chains</button>
+      <button type="button" class="hltoggle hl-chain" data-hl="chain-black">Black chains</button>
+    </div>
 
     <main>
       <div id="boardWrap"><div id="board"></div></div>
@@ -203,6 +259,13 @@
       </div>
 
       <div class="rulesec">
+        <h3>Level 3 &mdash; chains only</h3>
+        <p>A house variant, not from the original rulebook: chains score
+        exactly as in Level 2, but connected <b>areas don't count at all</b>.
+        Pure line-building, no group-shape scoring.</p>
+      </div>
+
+      <div class="rulesec">
         <h3>On your turn</h3>
         <p>Playable holes glow green. Tap one to place a ghost marble, then
         <b>Confirm</b> &mdash; nothing is sent until you do.</p>
@@ -214,6 +277,8 @@
 
   <script type="module" src="game.js"></script>
   <script type="module" src="bot.js"></script>
+  <script type="module" src="layout-validate.js"></script>
+  <script type="module" src="editor.js"></script>
   <script type="module" src="main.js"></script>
 </body>
 </html>

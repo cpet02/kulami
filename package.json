@@ -2,11 +2,15 @@
   "name": "kulami",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node selfplay.js && node nettest.js",
-    "sync": "node -e \"const fs=require('fs');for(const f of ['game.js','bot.js','layouts.json'])fs.copyFileSync(f,'client/'+f),console.log('synced '+f)\"",
-    "layouts": "node generate.js"
+    "test": "node selfplay.js && node nettest.js && node opttest.js && node customboard.test.js",
+    "sync": "node -e \"import('fs').then(({default:fs})=>{for(const f of ['game.js','bot.js','layouts.json','layouts-nonrect.json','layout-validate.js'])fs.copyFileSync(f,'client/'+f),console.log('synced '+f)})\"",
+    "layouts": "node generate.js",
+    "layouts:nonrect": "node generate_nonrect.js",
+    "dev": "node dev.js",
+    "dev:fast": "node dev.js --skip-tests"
   },
   "dependencies": {
     "ws": "^8.18.0"

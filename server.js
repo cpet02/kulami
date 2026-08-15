@@ -64,7 +64,7 @@ wss.on('connection', ws => {
   });
 
   ws.on('close', () => {
-    deliver(Rooms.disconnect(id));
+    deliver(Rooms.markDisconnected(id));
     sockets.delete(id);
   });
 });

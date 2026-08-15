@@ -31,8 +31,17 @@ header {
   display: grid; grid-template-columns: 1fr auto 1fr;
   align-items: center; gap: 8px; padding: 14px 4px 10px;
 }
-.score { display: flex; align-items: center; gap: 7px; }
-#scoreBlack { justify-content: flex-end; }
+.score { display: flex; flex-direction: column; gap: 2px; }
+.scoreRow { display: flex; align-items: center; gap: 7px; }
+#scoreBlack .scoreRow { justify-content: flex-end; }
+.scoreMeta { display: flex; align-items: center; gap: 5px; min-height: 13px; }
+#scoreBlack .scoreMeta { justify-content: flex-end; }
+.whoTag { font-size: 10px; color: var(--muted); letter-spacing: .3px; }
+.cpuBadge {
+  font-size: 9px; font-weight: 700; letter-spacing: .4px;
+  color: #2a2000; background: #ffd84d; padding: 1px 6px; border-radius: 8px;
+}
+.cpuBadge.hidden { display: none; }
 .dot { width: 20px; height: 20px; border-radius: 50%; flex: none; }
 .dot.red { background: radial-gradient(circle at 32% 28%, var(--red-hi), var(--red) 60%, #7d1a15); }
 .dot.black { background: radial-gradient(circle at 32% 28%, var(--black-hi), var(--black) 60%, #000); }
@@ -164,11 +173,20 @@ button:disabled { opacity: .3; cursor: default; }
   color: #ffd84d; text-shadow: 0 3px 0 rgba(0,0,0,.3);
 }
 #lobbyMain, #waiting, #joining {
-  display: flex; flex-direction: column; gap: 10px;
-  width: 100%; max-width: 300px; align-items: stretch; text-align: center;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+  width: 100%; max-width: 340px; align-items: stretch; text-align: center;
 }
+/* waiting/joining are single-column flows (room code, code input) — the
+   button grid above is only for the mode-picker screen. */
+#waiting, #joining { display: flex; flex-direction: column; gap: 10px; }
+.span2 { grid-column: 1 / -1; }
 #lobbyMain.hidden, #waiting.hidden, #joining.hidden { display: none; }
-button.big { padding: 17px; font-size: 17px; }
+button.big { padding: 17px; font-size: 15px; }
+.sectionlabel {
+  width: 100%; max-width: 340px; text-align: left;
+  font-size: 11px; font-weight: 700; letter-spacing: 1.5px;
+  text-transform: uppercase; color: var(--muted); margin: 2px 0 -4px;
+}
 .muted { color: var(--muted); font-size: 13px; }
 #codeDisplay {
   font-size: 46px; font-weight: 800; letter-spacing: 10px;
@@ -218,8 +236,9 @@ button.big { padding: 17px; font-size: 17px; }
 /* ---- lobby options ---- */
 #options {
   display: flex; flex-direction: column; gap: 8px;
-  width: 100%; max-width: 300px; align-items: stretch;
-  margin-top: 6px; padding-bottom: env(safe-area-inset-bottom);
+  width: 100%; max-width: 340px; align-items: stretch;
+  margin-top: 2px; padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+  background: rgba(255,255,255,.05); border-radius: 14px;
 }
 .optrow {
   display: flex; align-items: center; justify-content: space-between;
@@ -251,16 +270,17 @@ button.tiny {
 }
 .randombtn.active { background: #ffd84d; color: #2a2000; }
 #preview {
-  width: 108px; height: 108px; align-self: center; margin-top: 2px;
+  align-self: center; margin-top: 2px;
   display: grid; gap: 0; padding: 3px;
   background: var(--gap); border-radius: 7px;
 }
 #preview .pcell { background: var(--wood); border-radius: 1px; }
+#preview .pcell.void { background: transparent; }
 #preview .pcell.eT { margin-top: 2px; }
 #preview .pcell.eB { margin-bottom: 2px; }
 #preview .pcell.eL { margin-left: 2px; }
 #preview .pcell.eR { margin-right: 2px; }
-#preview.rand { display: flex; align-items: center; justify-content: center;
+#preview.rand { width: 108px; height: 108px; display: flex; align-items: center; justify-content: center;
   color: var(--muted); font-size: 11px; background: rgba(255,255,255,.07); }
 
 
@@ -360,4 +380,138 @@ button.tiny {
   flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%;
   background: rgba(255,255,255,.13); color: var(--muted);
   font-size: 15px; font-weight: 700; line-height: 1; z-index: 30;
+}
+
+/* ---- board type selector ---- */
+.boardtype { display: flex; gap: 4px; }
+.typebtn {
+  flex: none; padding: 7px 9px; font-size: 12px; font-weight: 600;
+  border-radius: 8px; background: rgba(255,255,255,.12); color: var(--text);
+}
+.typebtn.active { background: #ffd84d; color: #2a2000; }
+.tinytxt { padding: 8px 10px; font-size: 12px; }
+#customRow.hidden, #boardNumRow.hidden, #randomBtn.hidden { display: none; }
+
+/* ---- advanced highlight toggle bar ---- */
+/* Grouped to each side (red near the red score, black near the black
+   score) rather than centred together, so "which side is this button
+   for" reads at a glance instead of requiring the label text. */
+#hlBar {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 6px; padding: 2px 4px 8px; flex-wrap: wrap;
+}
+#hlBar.hidden { display: none; }
+.hlSide { display: flex; gap: 6px; flex-wrap: wrap; }
+.hlSideRed { justify-content: flex-start; }
+.hlSideBlack { justify-content: flex-end; margin-left: auto; }
+.hltoggle {
+  flex: none; padding: 7px 10px; font-size: 11px; font-weight: 700;
+  border-radius: 20px; background: rgba(255,255,255,.1); color: var(--muted);
+  opacity: .75;
+}
+.hltoggle.on { opacity: 1; color: #fff; box-shadow: inset 0 0 0 2px currentColor; }
+.hltoggle.hidden { display: none; }
+.hltoggle[data-hl^="area-red"] { color: var(--red-hi); }
+.hltoggle[data-hl^="chain-red"] { color: var(--red-hi); }
+.hltoggle[data-hl^="area-black"] { color: #cfd8dc; }
+.hltoggle[data-hl^="chain-black"] { color: #cfd8dc; }
+
+/* Cell-level highlight paint for largest connected area (Level 1) and
+   chains 5+ (Level 2). Layered UNDER the marble via box-shadow so the
+   marble itself stays fully legible; a ring + tinted hole background reads
+   as "this cell counts toward X" without fighting the piece colour. Area
+   and chain use different shapes (soft glow ring vs. dashed line note)
+   so a cell that is in both stays readable. */
+/* Cell-level highlight paint for largest connected area (Level 1) and
+   chains 5+ (Level 2/3). Rendered as a "word-search highlighter" stroke:
+   a translucent, rounded-corner overlay per cell, where corners facing an
+   adjacent highlighted cell (in the same group) go square so the group
+   reads as one continuous rounded band rather than a grid of separate
+   chiclets — main.js computes which corners round per cell based on its
+   neighbours (see paintHighlights()/cornerRadii()).
+   Area uses ::before (painted behind the marble, so it fills the visible
+   wood/gap around the piece); chain uses ::after as an outline only, sized
+   to sit in the margin between the hole and the cell edge so it frames the
+   piece rather than covering it, regardless of paint order.
+   Black uses near-white at high opacity (not a dim grey) — against the tan
+   wood panel this reads as clearly as red's own tint does, whereas a grey
+   wash was nearly invisible next to the existing pale wood colour. */
+.cell::before, .cell::after {
+  content: ''; position: absolute; inset: 4%; pointer-events: none;
+  opacity: 0; transition: opacity .12s ease;
+}
+.cell.hl-area-red::before, .cell.hl-area-black::before {
+  opacity: 1;
+  border-radius: var(--hl-tl, 10px) var(--hl-tr, 10px) var(--hl-br, 10px) var(--hl-bl, 10px);
+}
+.cell.hl-area-red::before { background: rgba(240,104,95,.45); }
+.cell.hl-area-black::before { background: rgba(255,255,255,.68); }
+
+.cell.hl-chain-red::after, .cell.hl-chain-black::after {
+  opacity: 1;
+  border-width: 3px; border-style: solid;
+  border-radius: var(--hlc-tl, 10px) var(--hlc-tr, 10px) var(--hlc-br, 10px) var(--hlc-bl, 10px);
+}
+.cell.hl-chain-red::after { border-color: rgba(224,40,30,.95); }
+.cell.hl-chain-black::after { border-color: rgba(255,255,255,.95); }
+
+
+/* ---- custom board editor ---- */
+#editor {
+  position: fixed; inset: 0; display: flex; flex-direction: column;
+  padding: env(safe-area-inset-top) 10px env(safe-area-inset-bottom);
+}
+#editor.hidden { display: none; }
+.edhead {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 2px;
+}
+.edtitle { font-size: 15px; font-weight: 700; }
+.edmuted { font-size: 12px; color: var(--muted); text-align: center; padding: 0 10px 6px; }
+#edWrap { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; }
+#edGrid {
+  position: relative;
+  width: min(94vw, 52vh); aspect-ratio: 1;
+  display: grid; gap: 2px; background: var(--gap); padding: 6px; border-radius: 12px;
+}
+.edcell {
+  position: relative; background: rgba(239,227,194,.18);
+  border-radius: 3px; border: 1px dashed rgba(255,255,255,.15);
+}
+.edcell.occupied { border: none; }
+.edcell.dropok { background: rgba(111,208,140,.4); }
+.edcell.dropbad { background: rgba(208,52,44,.4); }
+#edTray {
+  display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;
+  padding: 10px 4px; max-height: 22vh; overflow-y: auto;
+}
+.traypiece {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 6px; border-radius: 8px; background: rgba(255,255,255,.08);
+  cursor: grab; touch-action: none;
+}
+.traypiece .tpgrid {
+  display: grid; gap: 1px; background: var(--gap); padding: 2px; border-radius: 3px;
+}
+.traypiece .tpcell { background: var(--wood); border-radius: 1px; }
+.traypiece .tplabel { font-size: 10px; color: var(--muted); }
+.edcontrols { text-align: center; padding-bottom: 4px; }
+
+/* a panel already placed on the editor grid */
+.edpanel {
+  position: absolute; background: var(--wood); border: 1px solid var(--wood-edge);
+  border-radius: 5px; cursor: pointer; display: grid; place-items: center;
+  box-shadow: 0 2px 4px rgba(0,0,0,.3); touch-action: none;
+}
+.edpanel:active { filter: brightness(1.08); }
+.edpanel .edpanel-dims { font-size: 10px; color: #6b5b34; font-weight: 700; pointer-events: none; }
+.edpanel.dragging { opacity: .55; }
+
+/* ---- wider viewports: the lobby no longer needs to be pinned to a
+   phone-width column when there's clearly more room (desktop browser,
+   tablet landscape). Mobile layout (the primary target) is untouched
+   below this breakpoint. ---- */
+@media (min-width: 640px) {
+  #lobbyMain, #waiting, #joining, #options, .sectionlabel { max-width: 460px; }
+  #lobby { padding: 40px 24px; }
 }

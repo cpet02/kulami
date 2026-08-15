@@ -162,14 +162,21 @@ function score(s, level = 0) {
   const total = { [RED]: base[RED], [BLACK]: base[BLACK] };
   const detail = { panels: { ...base }, owners };
 
-  if (level >= 1) {
+  // Levels are not strictly cumulative: 1 = area only, 2 = area + chains,
+  // 3 = chains only (no area component). Kept as explicit membership
+  // checks rather than `level >= n` thresholds so level 3 can omit area
+  // without disturbing 1 or 2.
+  const wantArea = level === 1 || level === 2;
+  const wantChains = level === 2 || level === 3;
+
+  if (wantArea) {
     const ra = largestArea(s, RED).length, ba = largestArea(s, BLACK).length;
     detail.areas = { [RED]: ra, [BLACK]: ba };
     // "the player who controls the larger area adds his points surplus"
     if (ra > ba) total[RED] += ra - ba;
     else if (ba > ra) total[BLACK] += ba - ra;
   }
-  if (level >= 2) {
+  if (wantChains) {
     const rc = chains(s, RED), bc = chains(s, BLACK);
     const rSum = rc.reduce((a, x) => a + x.length, 0);
     const bSum = bc.reduce((a, x) => a + x.length, 0);
